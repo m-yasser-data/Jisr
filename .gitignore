@@ -1,0 +1,6 @@
+/target/
+*.pdf
+*.log
+state.json
+config.json
+miqat.exe

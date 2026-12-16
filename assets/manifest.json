@@ -1,0 +1,20 @@
+{
+  "name": "ميقات — التحكم في الكمبيوتر",
+  "short_name": "ميقات",
+  "description": "التحكم التلقائي في طاقة ووسائط Windows من التابلت بهوية الفحم والنحاس",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#141210",
+  "theme_color": "#1C1917",
+  "orientation": "any",
+  "dir": "rtl",
+  "lang": "ar",
+  "icons": [
+    {
+      "src": "/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}
