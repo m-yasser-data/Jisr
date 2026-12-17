@@ -1,0 +1,1351 @@
+{
+  "wave": 0,
+  "backup_proof": {
+    "method": "git",
+    "ref_or_path": "tag:miqat-legacy-backup@3f37525eb68d2e44240a5943c01bf1b40ec7d59b"
+  },
+  "legacy_miqat_inventory": [
+    {
+      "id": 1,
+      "feature_area": "Virtual Glass Trackpad (Mouse)",
+      "legacy_sources": [
+        "src/power.rs (Win32RemoteExecutor::move_cursor clamped +-1200, mouse_click left/right/double, mouse_scroll MOUSEEVENTF_WHEEL, handle_input_control)",
+        "src/server.rs (POST /api/input)",
+        "assets/index.html (#tab-remote, #trackpadArea, #scrollStrip, #trackpadSens)",
+        "assets/app.js (lines 710-835, tap-click <7px/<260ms, keyboard arrows + Enter/Space)"
+      ],
+      "target_jisr_modules": [
+        "src/input.rs",
+        "/ws/input (binary WS)",
+        "POST /api/v1/input",
+        "web/"
+      ]
+    },
+    {
+      "id": 2,
+      "feature_area": "Remote Keyboard, Unicode Text & Hotkeys",
+      "legacy_sources": [
+        "src/power.rs (Win32RemoteExecutor::type_text UTF-16 SendInput KEYEVENTF_UNICODE max 512 chars Arabic/English, send_hotkey space/enter/escape/backspace/tab/up/down/left/right/fullscreen_f/win_d/alt_f4)",
+        "src/server.rs (POST /api/input)",
+        "assets/index.html (#remoteTypeForm, .hotkey-grid)",
+        "assets/app.js (lines 836-864)"
+      ],
+      "target_jisr_modules": [
+        "src/input.rs",
+        "POST /api/v1/input",
+        "web/"
+      ]
+    },
+    {
+      "id": 3,
+      "feature_area": "Volume, Media, Display & Sound Alert",
+      "legacy_sources": [
+        "src/power.rs (Win32RemoteExecutor::execute: volume_up, volume_down, volume_mute, media_play_pause, media_next, media_prev via keybd_event; screen_off via SendNotifyMessageW(HWND_BROADCAST, WM_SYSCOMMAND, 0xF170, 2); ping_sound via MessageBeep(0x40); trigger_remote_command; remote_label_ar)",
+        "src/server.rs (POST /api/media)",
+        "assets/index.html (.remote-deck-grid)"
+      ],
+      "target_jisr_modules": [
+        "src/input.rs",
+        "src/deck.rs",
+        "POST /api/v1/media",
+        "web/"
+      ]
+    },
+    {
+      "id": 4,
+      "feature_area": "OLED Night Eye Mode & Theme Toggle",
+      "legacy_sources": [
+        "assets/index.html (#eyeOverlay, #eyeModeBtn, #themeToggle)",
+        "assets/styles.css (lines 29-61 obsidian/paper, lines 1350-1388 #080706 eye overlay)",
+        "assets/app.js (lines 179-189 localStorage miqat_theme, lines 921-935 eye clock/target/+15m/screen-off/abort)"
+      ],
+      "target_jisr_modules": [
+        "web/ (Dark #06090A default + Light #F4F8F9 toggle + Night Eye overlay)"
+      ]
+    },
+    {
+      "id": 5,
+      "feature_area": "Power Scheduler & 4 Trigger/Guard Modes",
+      "legacy_sources": [
+        "src/power.rs (PowerManager::schedule, adjust_active_timer i128 clamp 15..31_536_000, schedule_smart_guard idle/cpu_quiet clamp 10..86400s & 1..95% with 30s grace warning, cancel_smart_guard, abort shutdown /a + soft_generation, build_command_preview, compute_seconds_until_clock HH:MM next-day rollover, Win32SoftExecutor SetSuspendState/LockWorkStation, Windows 1190 conflict auto-retry)",
+        "src/server.rs (POST /api/preview, /api/schedule, /api/schedule/adjust, /api/smart-guard, /api/smart-guard/cancel, /api/abort)",
+        "assets/index.html (#tab-power, presets 5m..2h/0s, -5m/+5m/+15m/+30m)",
+        "assets/app.js (lines 237-354, 543-693)"
+      ],
+      "target_jisr_modules": [
+        "src/continuity.rs",
+        "src/api.rs (/api/v1/power/*)",
+        "web/"
+      ]
+    },
+    {
+      "id": 6,
+      "feature_area": "PowerToys Awake Mode",
+      "legacy_sources": [
+        "src/power.rs (PowerManager::set_awake_mode, is_awake_mode, dedicated thread-affine SetThreadExecutionState(ES_CONTINUOUS | ES_SYSTEM_REQUIRED | ES_DISPLAY_REQUIRED))",
+        "src/server.rs (POST /api/awake)",
+        "src/tray.rs (CMD_TOGGLE_AWAKE)",
+        "assets/index.html (#awakeQuickBtn)"
+      ],
+      "target_jisr_modules": [
+        "src/continuity.rs",
+        "src/tray.rs",
+        "POST /api/v1/power/awake"
+      ]
+    },
+    {
+      "id": 7,
+      "feature_area": "External Shutdown Sync (Event 1074/1075) & History",
+      "legacy_sources": [
+        "src/power.rs (parse_wevtutil_latest, probe_latest_event_locked 5s cache wevtutil qe System, get_status, PersistedState up to 50 HistoryEntry via atomic_write_file to state.json)",
+        "assets/index.html (#externalBanner, #historyBody)"
+      ],
+      "target_jisr_modules": [
+        "src/continuity.rs",
+        "src/telemetry.rs",
+        "src/reports.rs"
+      ]
+    },
+    {
+      "id": 8,
+      "feature_area": "Smart Scenes / Macros & Ctrl+K Command Palette",
+      "legacy_sources": [
+        "src/server.rs (POST /api/macro: cinema_sleep, night_render, instant_privacy, deep_focus)",
+        "assets/index.html (#tab-scenes, #cmdPaletteOverlay)",
+        "assets/app.js (lines 905-919, 937-1022 fuzzy COMMANDS)"
+      ],
+      "target_jisr_modules": [
+        "src/deck.rs (config/deck_config.json)",
+        "web/ (Ctrl+K + /focus, /night, /vol, /shutdown, /cancel, /report, /note)"
+      ]
+    },
+    {
+      "id": 9,
+      "feature_area": "Live CPU, RAM, Uptime, Idle, Battery & Net Telemetry",
+      "legacy_sources": [
+        "src/power.rs (CpuTracker GetSystemTimes, GlobalMemoryStatusEx, GetTickCount64, GetLastInputInfo, GetSystemPowerStatus, get_lan_ip UDP probe, 30-sample cpu_history/ram_history, background_tick 2s loop)",
+        "src/server.rs (GET /api/status)",
+        "assets/index.html (#telemetryChart)",
+        "assets/app.js (lines 282-318, 430-448)"
+      ],
+      "target_jisr_modules": [
+        "src/telemetry.rs (/ws/telemetry 1s push when receiver_count() > 0, GET /api/v1/telemetry, Disk/Net/Top-6 processes + safe process killer)"
+      ]
+    },
+    {
+      "id": 10,
+      "feature_area": "Two-Way Clipboard Sync & Safe URL Launcher",
+      "legacy_sources": [
+        "src/power.rs (get_clipboard_text, set_clipboard_text Win32 CF_UNICODETEXT max 16384 units, validate_safe_http_url http/https allowlist, open_url_on_pc)",
+        "src/server.rs (GET/POST /api/clipboard, POST /api/open-url)",
+        "assets/index.html (#openUrlForm, .clipboard-box)"
+      ],
+      "target_jisr_modules": [
+        "src/continuity.rs (arboard + config/scratchpad.md)",
+        "src/mcp.rs (clipboard gated behind config/security.toml)"
+      ]
+    },
+    {
+      "id": 11,
+      "feature_area": "Full PC Health Report (HTML A4 & PDF)",
+      "legacy_sources": [
+        "src/pdf_report.rs (build_report_html, render_report_pdf via headless Edge/Chrome --print-to-pdf, find_chromium_binary)",
+        "src/server.rs (GET /api/report/html, GET /api/report/pdf)",
+        "assets/app.js (lines 1103-1128)"
+      ],
+      "target_jisr_modules": [
+        "src/reports.rs (pure-Rust printpdf primary + HTML A4 preview + min/avg/peak stats + optional anonymized AI summary)"
+      ]
+    },
+    {
+      "id": 12,
+      "feature_area": "QR Pairing, Auth, Device Revocation & Hardened Server",
+      "legacy_sources": [
+        "src/qr.rs (render_qr_svg)",
+        "src/config.rs (AppConfig, atomic_write_file, constant_time_eq, TrustedToken, issue_token, revoke_device_by_id, revoke_all_tokens)",
+        "src/server.rs (GET /api/ping, GET /api/auth/status, POST /api/auth/verify, GET /api/qr.svg, POST /api/lan, POST /api/settings/pin, POST /api/settings/revoke-device, POST /api/settings/revoke-devices, Host/Origin/CSRF/CSP/rate-limit/32-worker guard, embedded assets/*)",
+        "assets/manifest.json",
+        "assets/icon.svg"
+      ],
+      "target_jisr_modules": [
+        "src/security.rs",
+        "src/api.rs",
+        "web/ (60s 256-bit single-use QR pairing, salted SHA-256 config/devices.json, 15s WS tickets, 15m IP ban, X-Jisr-Client: 1, jisr_session)"
+      ]
+    },
+    {
+      "id": 13,
+      "feature_area": "System Tray Host, Single-Instance CLI, Autostart & Setup Script",
+      "legacy_sources": [
+        "src/main.rs (CLI --daemon, --headless, --no-tray, --port, --lan-port, --enable-autostart, probe_running_daemon, launch_app_window)",
+        "src/tray.rs (run_tray_loop Shell_NotifyIconW: Open UI, Awake, 15m shutdown, Abort, Screen off, Exit)",
+        "src/config.rs (get_autostart_enabled, set_autostart_enabled HKCU Run, POST /api/settings/autostart)",
+        "Install_Auto_Tablet_Mode.bat (cargo release build, Windows Firewall TCP 8765, autostart)"
+      ],
+      "target_jisr_modules": [
+        "src/main.rs",
+        "src/tray.rs (adds Pair QR, Net-Bridge toggle, AudioRelay toggle, 1-Click Panic Lock)",
+        "scripts/usb-zero-latency.ps1",
+        "Install_Auto_Tablet_Mode.bat (updated for jisr.exe & loopback-first)"
+      ]
+    }
+  ],
+  "rebrand_map": {
+    "old_package": "miqat",
+    "new_package": "jisr",
+    "new_binary": "jisr.exe",
+    "env_prefix": "JISR_",
+    "env_vars": [
+      "JISR_CONFIG_DIR",
+      "JISR_BIND_MODE",
+      "JISR_PORT",
+      "JISR_PROXY_PORT",
+      "JISR_TLS_ENABLED",
+      "JISR_AI_ENDPOINT",
+      "JISR_AI_MODEL",
+      "JISR_AI_API_KEY"
+    ],
+    "folders": {
+      "drops": "Jisr_Drops",
+      "send": "Jisr_Send"
+    },
+    "occurrences": [
+      {
+        "file": ".gitignore",
+        "line": 6,
+        "legacy_text": "miqat.exe",
+        "target_replacement": "jisr.exe (plus .env, config/devices.json, config/tls/, logs/)"
+      },
+      {
+        "file": "Cargo.lock",
+        "line": 178,
+        "legacy_text": "name = \"miqat\"",
+        "target_replacement": "name = \"jisr\" (regenerated on Wave 1 cargo check)"
+      },
+      {
+        "file": "Cargo.toml",
+        "line": 2,
+        "legacy_text": "name = \"miqat\"",
+        "target_replacement": "name = \"jisr\""
+      },
+      {
+        "file": "Cargo.toml",
+        "line": 5,
+        "legacy_text": "description = \"MIQAT Pro — Obsidian Power Glass: Production Rust Windows power automation, smart guards, virtual trackpad & Liquid Glass tablet suite\"",
+        "target_replacement": "description = \"Jisr (جِسر) — Zero-Trust PC Command, AudioRelay & Continuity Hub\""
+      },
+      {
+        "file": "Install_Auto_Tablet_Mode.bat",
+        "line": 2,
+        "legacy_text": "title MIQAT (Rust Native) - Auto Tablet Setup",
+        "target_replacement": "title Jisr (Rust Native) - Auto Tablet & USB Setup"
+      },
+      {
+        "file": "Install_Auto_Tablet_Mode.bat",
+        "line": 4,
+        "legacy_text": "echo   MIQAT // Obsidian Power Glass (Rust Native) - Tablet Setup",
+        "target_replacement": "echo   Jisr (جِسر) // PC Command & Continuity Hub - Setup"
+      },
+      {
+        "file": "Install_Auto_Tablet_Mode.bat",
+        "line": 7,
+        "legacy_text": "set \"EXE=%~dp0miqat.exe\"",
+        "target_replacement": "set \"EXE=%~dp0jisr.exe\""
+      },
+      {
+        "file": "Install_Auto_Tablet_Mode.bat",
+        "line": 9,
+        "legacy_text": "echo [!] miqat.exe not found yet. Building release binary with Cargo...",
+        "target_replacement": "echo [!] jisr.exe not found yet. Building release binary with Cargo..."
+      },
+      {
+        "file": "Install_Auto_Tablet_Mode.bat",
+        "line": 12,
+        "legacy_text": "copy /y \"%~dp0target\\release\\miqat.exe\" \"%EXE%\" >nul",
+        "target_replacement": "copy /y \"%~dp0target\\release\\jisr.exe\" \"%EXE%\" >nul"
+      },
+      {
+        "file": "Install_Auto_Tablet_Mode.bat",
+        "line": 16,
+        "legacy_text": "powershell -NoProfile -Command \"Start-Process powershell -Verb RunAs -Wait -ArgumentList '-NoProfile -Command \\\"if (-not (Get-NetFirewallRule -DisplayName ''MIQAT Tablet Remote (TCP 8765)'' -ErrorAction SilentlyContinue)) { New-NetFirewallRule -DisplayName ''MIQAT Tablet Remote (TCP 8765)'' -Direction Inbound -Protocol TCP -LocalPort 8765 -Profile Private -Action Allow | Out-Null }; Write-Host ''Firewall rule ready!''\\\"'\"",
+        "target_replacement": "Firewall rule 'Jisr Control Hub (TCP 8765)' (only when LAN mode enabled; loopback default requires no inbound firewall rule)"
+      },
+      {
+        "file": "Install_Auto_Tablet_Mode.bat",
+        "line": 23,
+        "legacy_text": "echo [3/3] Opening MIQAT Desktop Console...",
+        "target_replacement": "echo [3/3] Opening Jisr Desktop Console..."
+      },
+      {
+        "file": "LICENSE",
+        "line": 3,
+        "legacy_text": "Copyright (c) 2026 Miqat — Obsidian Power Glass Contributors",
+        "target_replacement": "Copyright (c) 2026 Jisr (جِسر) Contributors (Originally Miqat)"
+      },
+      {
+        "file": "README.md",
+        "line": 1,
+        "legacy_text": "# ميقات برو // MIQAT Pro v3.0 — Obsidian Power Glass (Production Rust Edition)",
+        "target_replacement": "# جِسر // Jisr — PC Command & Continuity Hub"
+      },
+      {
+        "file": "README.md",
+        "line": 22,
+        "legacy_text": "- حماية `CSRF` عبر ترويسة `X-Miqat-Request`، وترويسات `CSP` و `X-Frame-Options: DENY` و `X-Content-Type-Options: nosniff`.",
+        "target_replacement": "- حماية `CSRF` عبر ترويسة `X-Jisr-Client`، وترويسات `CSP` و `X-Frame-Options: DENY` و `X-Content-Type-Options: nosniff`."
+      },
+      {
+        "file": "README.md",
+        "line": 36,
+        "legacy_text": "copy target\\release\\miqat.exe .\\miqat.exe",
+        "target_replacement": "copy target\\release\\jisr.exe .\\jisr.exe"
+      },
+      {
+        "file": "assets/app.js",
+        "line": 182,
+        "legacy_text": "localStorage.setItem(\"miqat_theme\", theme);",
+        "target_replacement": "localStorage.setItem(\"jisr_theme\", theme); (migrated to web/app.js)"
+      },
+      {
+        "file": "assets/app.js",
+        "line": 185,
+        "legacy_text": "applyTheme(localStorage.getItem(\"miqat_theme\") || \"obsidian\");",
+        "target_replacement": "applyTheme(localStorage.getItem(\"jisr_theme\") || \"dark\"); (migrated to web/app.js)"
+      },
+      {
+        "file": "assets/app.js",
+        "line": 217,
+        "legacy_text": "// Hardened API helper (includes X-Miqat-Request CSRF header)",
+        "target_replacement": "// Hardened API helper (includes X-Jisr-Client CSRF header) (migrated to web/app.js)"
+      },
+      {
+        "file": "assets/app.js",
+        "line": 222,
+        "legacy_text": "...(method === \"POST\" ? { \"X-Miqat-Request\": \"1\" } : {}),",
+        "target_replacement": "...([\"POST\", \"PUT\", \"DELETE\"].includes(method) ? { \"X-Jisr-Client\": \"1\" } : {}), (migrated to web/app.js)"
+      },
+      {
+        "file": "assets/app.js",
+        "line": 1117,
+        "legacy_text": "a.download = \"miqat-power-report.pdf\";",
+        "target_replacement": "a.download = \"jisr-health-report.pdf\"; (migrated to web/app.js)"
+      },
+      {
+        "file": "assets/index.html",
+        "line": 10,
+        "legacy_text": "<title>ميقات برو // MIQAT Pro — Obsidian Power Glass</title>",
+        "target_replacement": "<title>جِسر // Jisr — مركز التحكم والاستمرارية</title> (migrated to web/index.html)"
+      },
+      {
+        "file": "assets/index.html",
+        "line": 88,
+        "legacy_text": "<h1>ميقات برو — التحكم الذكي في طاقة ووسائط الجهاز</h1>",
+        "target_replacement": "<h1>جِسر — مركز التحكم والربط الفوري</h1> (migrated to web/index.html)"
+      },
+      {
+        "file": "assets/index.html",
+        "line": 646,
+        "legacy_text": "<p class=\"lan-desc\">أنت متصل الآن بنواة <span class=\"mono\">MIQAT Pro v3.0</span> عبر جلسة موثوقة على الشبكة المحلية ومحمية ضد هجمات <span class=\"mono\">CSRF</span> وتلاعب <span class=\"mono\">DNS Rebinding</span>. يمكنك تثبيت الصفحة كتطبيق مستقل من قائمة المتصفح (إضافة إلى الشاشة الرئيسية).</p>",
+        "target_replacement": "Jisr session status copy (migrated to web/index.html)"
+      },
+      {
+        "file": "assets/index.html",
+        "line": 684,
+        "legacy_text": "<span>ميقات برو // أداة مفتوحة المصدر بلغة Rust برخصة MIT — مصممة بهوية الفحم والنحاس (Obsidian &amp; Copper)</span>",
+        "target_replacement": "<span>جِسر (Jisr) // أداة مفتوحة المصدر بلغة Rust برخصة MIT</span> (migrated to web/index.html)"
+      },
+      {
+        "file": "assets/manifest.json",
+        "line": 2,
+        "legacy_text": "\"name\": \"ميقات — التحكم في الكمبيوتر\",",
+        "target_replacement": "\"name\": \"جِسر — التحكم والربط الفوري\", (migrated to web/manifest.json)"
+      },
+      {
+        "file": "assets/manifest.json",
+        "line": 3,
+        "legacy_text": "\"short_name\": \"ميقات\",",
+        "target_replacement": "\"short_name\": \"جِسر\", (migrated to web/manifest.json)"
+      },
+      {
+        "file": "src/config.rs",
+        "line": 18,
+        "legacy_text": "const AUTOSTART_VALUE_NAME: &str = \"MiqatObsidianPowerGlass\";",
+        "target_replacement": "const AUTOSTART_VALUE_NAME: &str = \"JisrContinuityHub\"; (migrated to src/security.rs)"
+      },
+      {
+        "file": "src/config.rs",
+        "line": 113,
+        "legacy_text": "base.join(\"MiqatPowerGlass\").join(\"config.json\")",
+        "target_replacement": "JISR_CONFIG_DIR / config/security.toml + config/devices.json (plus JisrHub in LOCALAPPDATA if needed) (migrated to src/security.rs)"
+      },
+      {
+        "file": "src/main.rs",
+        "line": 1,
+        "legacy_text": "//! MIQAT Pro — Obsidian Power Glass (Production Rust Desktop, System Tray & Automatic Tablet Suite).",
+        "target_replacement": "//! Jisr (جِسر) — Zero-Trust PC Command, AudioRelay & Continuity Hub."
+      },
+      {
+        "file": "src/main.rs",
+        "line": 33,
+        "legacy_text": "resp.contains(\"\\\"app\\\":\\\"miqat\\\"\") || resp.contains(\"\\\"app\\\": \\\"miqat\\\"\")",
+        "target_replacement": "probe /api/v1/health for \"app\":\"jisr\""
+      },
+      {
+        "file": "src/main.rs",
+        "line": 42,
+        "legacy_text": "let profile_dir = std::env::temp_dir().join(format!(\"miqat_ui_{}\", std::process::id()));",
+        "target_replacement": "let profile_dir = std::env::temp_dir().join(format!(\"jisr_ui_{}\", std::process::id()));"
+      },
+      {
+        "file": "src/main.rs",
+        "line": 243,
+        "legacy_text": "let tmp = std::env::temp_dir().join(format!(\"miqat_v3_t1_{}\", std::process::id()));",
+        "target_replacement": "let tmp = std::env::temp_dir().join(format!(\"jisr_t1_{}\", std::process::id())); (moved to tests/)"
+      },
+      {
+        "file": "src/main.rs",
+        "line": 286,
+        "legacy_text": "pm.handle_input_control(\"type\", &serde_json::json!({\"text\": \"ميقات\"}))",
+        "target_replacement": "input.handle_input_control(\"type\", &serde_json::json!({\"text\": \"جِسر\"})) (moved to tests/)"
+      },
+      {
+        "file": "src/main.rs",
+        "line": 293,
+        "legacy_text": "vec![\"move:15,-10\", \"click:right\", \"type:ميقات\", \"screen_off\"]",
+        "target_replacement": "vec![\"move:15,-10\", \"click:right\", \"type:جِسر\", \"screen_off\"] (moved to tests/)"
+      },
+      {
+        "file": "src/main.rs",
+        "line": 304,
+        "legacy_text": "let tmp = std::env::temp_dir().join(format!(\"miqat_v3_t2_{}\", std::process::id()));",
+        "target_replacement": "let tmp = std::env::temp_dir().join(format!(\"jisr_t2_{}\", std::process::id())); (moved to tests/)"
+      },
+      {
+        "file": "src/main.rs",
+        "line": 343,
+        "legacy_text": "// 2. CSRF protection blocks POST without X-Miqat-Request: 1",
+        "target_replacement": "// 2. CSRF protection blocks POST without X-Jisr-Client: 1 (moved to tests/)"
+      },
+      {
+        "file": "src/main.rs",
+        "line": 350,
+        "legacy_text": "// 3. Valid POST with X-Miqat-Request: 1 succeeds",
+        "target_replacement": "// 3. Valid POST with X-Jisr-Client: 1 succeeds (moved to tests/)"
+      },
+      {
+        "file": "src/main.rs",
+        "line": 353,
+        "legacy_text": "\"POST /api/abort HTTP/1.1\\r\\nHost: 127.0.0.1\\r\\nX-Miqat-Request: 1\\r\\nContent-Length: 2\\r\\nConnection: close\\r\\n\\r\\n{}\",",
+        "target_replacement": "\"POST /api/v1/power/abort HTTP/1.1\\r\\nHost: 127.0.0.1\\r\\nX-Jisr-Client: 1\\r\\nContent-Length: 2\\r\\nConnection: close\\r\\n\\r\\n{}\", (moved to tests/)"
+      },
+      {
+        "file": "src/main.rs",
+        "line": 367,
+        "legacy_text": ".is_authorized(false, Some(&format!(\"miqat_session={tok_val}\"))));",
+        "target_replacement": "verify jisr_session={tok_val} cookie against salted SHA-256 device hash (moved to tests/)"
+      },
+      {
+        "file": "src/pdf_report.rs",
+        "line": 203,
+        "legacy_text": "<title>MIQAT — Obsidian Power Glass Report</title>",
+        "target_replacement": "<title>Jisr (جِسر) — PC Health Report</title> (migrated to src/reports.rs)"
+      },
+      {
+        "file": "src/pdf_report.rs",
+        "line": 213,
+        "legacy_text": "<span class=\"cover-brand-pill\">MIQAT // RUST NATIVE</span>",
+        "target_replacement": "<span class=\"cover-brand-pill\">JISR // RUST NATIVE</span> (migrated to src/reports.rs)"
+      },
+      {
+        "file": "src/pdf_report.rs",
+        "line": 245,
+        "legacy_text": "<text x=\"328\" y=\"78\" fill=\"#1C1917\" font-size=\"12\" font-weight=\"700\" text-anchor=\"middle\">نواة miqat.exe الأصلية</text>",
+        "target_replacement": "نواة jisr.exe الأصلية (migrated to src/reports.rs)"
+      },
+      {
+        "file": "src/pdf_report.rs",
+        "line": 275,
+        "legacy_text": "<span>ميقات // أداة مفتوحة المصدر بلغة Rust برخصة MIT</span>",
+        "target_replacement": "<span>جِسر (Jisr) // أداة مفتوحة المصدر بلغة Rust برخصة MIT</span> (migrated to src/reports.rs)"
+      },
+      {
+        "file": "src/pdf_report.rs",
+        "line": 283,
+        "legacy_text": "<span class=\"brand-pill\">MIQAT</span>",
+        "target_replacement": "<span class=\"brand-pill\">JISR</span> (migrated to src/reports.rs)"
+      },
+      {
+        "file": "src/pdf_report.rs",
+        "line": 354,
+        "legacy_text": "<span>MIQAT // Obsidian &amp; Copper Editorial Report (Rust Native)</span>",
+        "target_replacement": "<span>Jisr (جِسر) // PC Command &amp; Health Report (Rust Native)</span> (migrated to src/reports.rs)"
+      },
+      {
+        "file": "src/pdf_report.rs",
+        "line": 396,
+        "legacy_text": "let unique = format!(\"miqat_pdf_{}_{:016x}\", std::process::id(), rand_id);",
+        "target_replacement": "let unique = format!(\"jisr_pdf_{}_{:016x}\", std::process::id(), rand_id); (migrated to src/reports.rs via printpdf)"
+      },
+      {
+        "file": "src/power.rs",
+        "line": 645,
+        "legacy_text": "source: \"miqat\".to_string(),",
+        "target_replacement": "source: \"jisr\".to_string(), (migrated to src/continuity.rs)"
+      },
+      {
+        "file": "src/power.rs",
+        "line": 744,
+        "legacy_text": "base.join(\"MiqatPowerGlass\").join(\"state.json\")",
+        "target_replacement": "base.join(\"Jisr\").join(\"state.json\") or config/state.json (migrated to src/continuity.rs)"
+      },
+      {
+        "file": "src/power.rs",
+        "line": 928,
+        "legacy_text": "Self::record_history_locked(&mut inner, \"awake\", \"awake\", 0, note, \"miqat\");",
+        "target_replacement": "Self::record_history_locked(&mut inner, \"awake\", \"awake\", 0, note, \"jisr\"); (migrated to src/continuity.rs)"
+      },
+      {
+        "file": "src/power.rs",
+        "line": 972,
+        "legacy_text": "Self::record_history_locked(&mut inner, \"smart_guard\", action, clamped_secs, &note, \"miqat\");",
+        "target_replacement": "Self::record_history_locked(&mut inner, \"smart_guard\", action, clamped_secs, &note, \"jisr\"); (migrated to src/continuity.rs)"
+      },
+      {
+        "file": "src/power.rs",
+        "line": 989,
+        "legacy_text": "\"miqat\",",
+        "target_replacement": "\"jisr\", (migrated to src/continuity.rs)"
+      },
+      {
+        "file": "src/power.rs",
+        "line": 1118,
+        "legacy_text": "let mut from_miqat = false;",
+        "target_replacement": "let mut from_jisr = false; (migrated to src/continuity.rs)"
+      },
+      {
+        "file": "src/power.rs",
+        "line": 1123,
+        "legacy_text": "from_miqat = true;",
+        "target_replacement": "from_jisr = true; (migrated to src/continuity.rs)"
+      },
+      {
+        "file": "src/power.rs",
+        "line": 1126,
+        "legacy_text": "if !from_miqat && (now - ev.timestamp) < Duration::hours(12) {",
+        "target_replacement": "if !from_jisr && (now - ev.timestamp) < Duration::hours(12) { (migrated to src/continuity.rs)"
+      },
+      {
+        "file": "src/power.rs",
+        "line": 1200,
+        "legacy_text": "Self::record_history_locked(&mut inner, \"executed\", action, 0, \"تنفيذ فوري\", \"miqat\");",
+        "target_replacement": "Self::record_history_locked(&mut inner, \"executed\", action, 0, \"تنفيذ فوري\", \"jisr\"); (migrated to src/continuity.rs)"
+      },
+      {
+        "file": "src/power.rs",
+        "line": 1233,
+        "legacy_text": "\"miqat\",",
+        "target_replacement": "\"jisr\", (migrated to src/continuity.rs)"
+      },
+      {
+        "file": "src/power.rs",
+        "line": 1252,
+        "legacy_text": "source: \"miqat\".to_string(),",
+        "target_replacement": "source: \"jisr\".to_string(), (migrated to src/continuity.rs)"
+      },
+      {
+        "file": "src/power.rs",
+        "line": 1260,
+        "legacy_text": "Self::record_history_locked(&mut inner, \"scheduled\", action, seconds, &note, \"miqat\");",
+        "target_replacement": "Self::record_history_locked(&mut inner, \"scheduled\", action, seconds, &note, \"jisr\"); (migrated to src/continuity.rs)"
+      },
+      {
+        "file": "src/power.rs",
+        "line": 1295,
+        "legacy_text": "Self::record_history_locked(&mut inner, \"cancelled\", &prev_action, 0, note, \"miqat\");",
+        "target_replacement": "Self::record_history_locked(&mut inner, \"cancelled\", &prev_action, 0, note, \"jisr\"); (migrated to src/continuity.rs)"
+      },
+      {
+        "file": "src/power.rs",
+        "line": 1314,
+        "legacy_text": "\"miqat\",",
+        "target_replacement": "\"jisr\", (migrated to src/continuity.rs)"
+      },
+      {
+        "file": "src/server.rs",
+        "line": 118,
+        "legacy_text": "if let Some(val) = trimmed.strip_prefix(\"miqat_session=\") {",
+        "target_replacement": "if let Some(val) = trimmed.strip_prefix(\"jisr_session=\") { (migrated to src/security.rs)"
+      },
+      {
+        "file": "src/server.rs",
+        "line": 547,
+        "legacy_text": "let csrf_hdr = get_header_value(&req, \"X-Miqat-Request\").map(|s| s.to_string());",
+        "target_replacement": "Require X-Jisr-Client: 1 middleware header (migrated to src/api.rs & src/security.rs)"
+      },
+      {
+        "file": "src/server.rs",
+        "line": 559,
+        "legacy_text": "json!({ \"app\": \"miqat\", \"version\": \"3.0.0\", \"ok\": true, \"lan_port\": ctx.lan_port() }),",
+        "target_replacement": "GET /api/v1/health returning { \"ok\": true, \"data\": { \"app\": \"jisr\", ... }, \"meta\": { ... } } (migrated to src/api.rs)"
+      },
+      {
+        "file": "src/server.rs",
+        "line": 613,
+        "legacy_text": "json!({ \"error\": \"Missing X-Miqat-Request CSRF protection header.\" }),",
+        "target_replacement": "{ \"ok\": false, \"data\": { \"code\": \"MISSING_CSRF_HEADER\", \"message\": \"Missing X-Jisr-Client header.\" }, \"meta\": { ... } } (migrated to src/api.rs)"
+      },
+      {
+        "file": "src/server.rs",
+        "line": 636,
+        "legacy_text": "\"miqat_session={existing_tok}; Path=/; Max-Age={COOKIE_MAX_AGE_30D}; HttpOnly; SameSite=Strict\"",
+        "target_replacement": "jisr_session={device_token}; Path=/; Max-Age={COOKIE_MAX_AGE_30D}; HttpOnly; SameSite=Strict (migrated to src/security.rs)"
+      },
+      {
+        "file": "src/server.rs",
+        "line": 669,
+        "legacy_text": "let cookie_val = format!(\"miqat_session={tok}; Path=/{max_age}; HttpOnly; SameSite=Strict\");",
+        "target_replacement": "let cookie_val = format!(\"jisr_session={tok}; Path=/{max_age}; HttpOnly; SameSite=Strict\"); (migrated to src/security.rs)"
+      },
+      {
+        "file": "src/server.rs",
+        "line": 766,
+        "legacy_text": "Some(\"miqat-power-report.pdf\"),",
+        "target_replacement": "Some(\"jisr-health-report.pdf\"), (migrated to src/api.rs)"
+      },
+      {
+        "file": "src/tray.rs",
+        "line": 88,
+        "legacy_text": "let lbl_open = to_wide(\"فتح لوحة ميقات (MIQAT Pro)\");",
+        "target_replacement": "let lbl_open = to_wide(\"فتح لوحة جِسر (Jisr)\");"
+      },
+      {
+        "file": "src/tray.rs",
+        "line": 93,
+        "legacy_text": "let lbl_exit = to_wide(\"إنهاء خدمة ميقات الخلفية\");",
+        "target_replacement": "let lbl_exit = to_wide(\"إنهاء خدمة جِسر الخلفية\");"
+      },
+      {
+        "file": "src/tray.rs",
+        "line": 173,
+        "legacy_text": "let class_name = to_wide(\"MiqatObsidianTrayWindow\");",
+        "target_replacement": "let class_name = to_wide(\"JisrTrayWindow\");"
+      },
+      {
+        "file": "src/tray.rs",
+        "line": 217,
+        "legacy_text": "let tip = to_wide(\"ميقات // MIQAT Pro — التحكم الذكي والتابلت\");",
+        "target_replacement": "let tip = to_wide(\"جِسر // Jisr — مركز التحكم والاستمرارية\");"
+      }
+    ]
+  },
+  "locked_crates": {
+    "target_triple": "x86_64-pc-windows-msvc",
+    "toolchain_verified": {
+      "rustc": "1.100.1 (20ddd0171 2026-11-25)",
+      "cargo": "1.100.1 (3acc79c0c 2026-11-05)",
+      "vs_buildtools_cl_exe": "C:\\Program Files (x86)\\Microsoft Visual Studio\\18\\BuildTools\\VC\\Tools\\MSVC\\14.51.36231\\bin\\Hostx64\\x64\\cl.exe",
+      "absent_on_host": ["cmake", "nasm", "clang", "gcc", "llvm"]
+    },
+    "banned_crates_and_toolchains": [
+      "aws-lc-rs",
+      "native-tls",
+      "openssl",
+      "libopus",
+      "cmake",
+      "llvm",
+      "nasm"
+    ],
+    "removed_legacy_crates": [
+      {
+        "name": "tiny_http",
+        "version": "0.12",
+        "reason": "Blocking sync HTTP server spawning OS threads per request (max 32 workers); cannot host WebSockets, tokio::io 2GB+ streaming, or tokio-rustls."
+      }
+    ],
+    "crates": [
+      {
+        "name": "tokio",
+        "version": "1",
+        "default_features": false,
+        "features": ["rt-multi-thread", "macros", "net", "io-util", "fs", "time", "sync", "signal"],
+        "purpose": "Async runtime, tokio::io streaming file transfers, timers, graceful shutdown",
+        "pure_rust_notes": "Pure-Rust Windows IOCP via windows-sys"
+      },
+      {
+        "name": "axum",
+        "version": "0.7",
+        "default_features": false,
+        "features": ["http1", "http2", "json", "ws", "tokio"],
+        "purpose": "Versioned /api/v1/* router, WebSockets (/ws/*), streaming bodies (no multipart RAM bloat)",
+        "pure_rust_notes": "Pure-Rust HTTP/WS stack"
+      },
+      {
+        "name": "futures-util",
+        "version": "0.3",
+        "default_features": false,
+        "features": ["sink", "std"],
+        "purpose": "Stream/sink adapters for Axum WebSockets & tokio::io streaming",
+        "pure_rust_notes": "Pure-Rust"
+      },
+      {
+        "name": "bytes",
+        "version": "1",
+        "default_features": true,
+        "features": [],
+        "purpose": "Zero-copy Bytes buffers for /ws/audio, /ws/input, and file streaming",
+        "pure_rust_notes": "Pure-Rust"
+      },
+      {
+        "name": "serde",
+        "version": "1",
+        "default_features": true,
+        "features": ["derive"],
+        "purpose": "Typed /api/v1/* envelopes and configuration structs",
+        "pure_rust_notes": "Pure-Rust"
+      },
+      {
+        "name": "serde_json",
+        "version": "1",
+        "default_features": true,
+        "features": [],
+        "purpose": "JSON serialization and MCP JSON-RPC 2.0",
+        "pure_rust_notes": "Pure-Rust"
+      },
+      {
+        "name": "toml",
+        "version": "0.8",
+        "default_features": true,
+        "features": [],
+        "purpose": "Parse config/security.toml",
+        "pure_rust_notes": "Pure-Rust"
+      },
+      {
+        "name": "chrono",
+        "version": "0.4",
+        "default_features": false,
+        "features": ["clock", "std", "serde"],
+        "purpose": "Timestamps, HH:MM scheduler rollover, ISO-8601 audit log entries",
+        "pure_rust_notes": "Preserved from legacy; iana-time-zone-haiku is cfg-gated and never built on Windows"
+      },
+      {
+        "name": "rand",
+        "version": "0.8",
+        "default_features": true,
+        "features": [],
+        "purpose": "OsRng for 256-bit pairing codes/device tokens and 128-bit confirm_nonce",
+        "pure_rust_notes": "Preserved from legacy; pure-Rust + OS CSPRNG"
+      },
+      {
+        "name": "sha2",
+        "version": "0.10",
+        "default_features": true,
+        "features": [],
+        "purpose": "Pure-Rust salted SHA-256 device token hashing and TLS cert fingerprint",
+        "pure_rust_notes": "Pure-Rust cryptography"
+      },
+      {
+        "name": "hmac",
+        "version": "0.12",
+        "default_features": true,
+        "features": [],
+        "purpose": "Pure-Rust HMAC support",
+        "pure_rust_notes": "Pure-Rust cryptography"
+      },
+      {
+        "name": "subtle",
+        "version": "2.6",
+        "default_features": true,
+        "features": [],
+        "purpose": "Mandatory ConstantTimeEq for all tokens, tickets, hashes, and proxy credentials",
+        "pure_rust_notes": "Pure-Rust constant-time comparison"
+      },
+      {
+        "name": "hex",
+        "version": "0.4",
+        "default_features": true,
+        "features": [],
+        "purpose": "Hex encoding for tokens, hashes, and cert fingerprints",
+        "pure_rust_notes": "Pure-Rust"
+      },
+      {
+        "name": "qrcode",
+        "version": "0.14",
+        "default_features": false,
+        "features": [],
+        "purpose": "SVG QR code rendering for 60s single-use pairing",
+        "pure_rust_notes": "Preserved from legacy; pure-Rust"
+      },
+      {
+        "name": "reqwest",
+        "version": "0.12",
+        "default_features": false,
+        "features": ["json", "rustls-tls"],
+        "purpose": "BYOK AI client (15s timeout)",
+        "pure_rust_notes": "R4 mandatory lock: reqwest 0.12 rustls-tls selects ring (NOT aws-lc-rs, NOT native-tls/OpenSSL)"
+      },
+      {
+        "name": "rustls",
+        "version": "0.23",
+        "default_features": false,
+        "features": ["ring", "logging", "std", "tls12"],
+        "purpose": "Explicit ring crypto provider lock so aws-lc-rs is NEVER selected transitively",
+        "pure_rust_notes": "Uses ring via VS BuildTools cl.exe (zero CMake/LLVM/NASM/aws-lc-rs)"
+      },
+      {
+        "name": "tokio-rustls",
+        "version": "0.26",
+        "default_features": false,
+        "features": ["ring", "logging", "tls12"],
+        "purpose": "Optional self-signed LAN TLS server listener",
+        "pure_rust_notes": "default-features = false avoids aws-lc-rs"
+      },
+      {
+        "name": "rcgen",
+        "version": "0.13",
+        "default_features": false,
+        "features": ["crypto", "ring", "pem"],
+        "purpose": "Optional self-signed LAN TLS certificate generator persisted in config/tls/",
+        "pure_rust_notes": "default-features = false avoids aws-lc-rs"
+      },
+      {
+        "name": "rustls-pemfile",
+        "version": "2",
+        "default_features": true,
+        "features": [],
+        "purpose": "Load persisted PEM cert/key from config/tls/",
+        "pure_rust_notes": "Pure-Rust"
+      },
+      {
+        "name": "cpal",
+        "version": "0.15",
+        "default_features": true,
+        "features": [],
+        "purpose": "WASAPI Loopback audio capture on dedicated std::thread",
+        "pure_rust_notes": "Uses Windows COM via windows/windows-sys; zero C audio libraries (no libopus)"
+      },
+      {
+        "name": "arboard",
+        "version": "3",
+        "default_features": false,
+        "features": [],
+        "purpose": "Pure-Rust Windows clipboard read/write",
+        "pure_rust_notes": "default-features = false omits image-data; uses clipboard-win/windows-sys"
+      },
+      {
+        "name": "sysinfo",
+        "version": "0.33",
+        "default_features": false,
+        "features": ["system", "disk", "network"],
+        "purpose": "Pure-Rust Windows telemetry (CPU, RAM, Disk, Net, Top-6 processes)",
+        "pure_rust_notes": "Minimal features keep idle RAM strictly <25 MB"
+      },
+      {
+        "name": "printpdf",
+        "version": "0.7",
+        "default_features": false,
+        "features": [],
+        "purpose": "Pure-Rust PDF generation replacing headless Edge/Chrome dependency",
+        "pure_rust_notes": "default-features = false avoids feature bloat; zero external browser spawn"
+      },
+      {
+        "name": "regex",
+        "version": "1",
+        "default_features": false,
+        "features": ["std", "perf"],
+        "purpose": "Pre-compiled PII & secret scrubber in src/ai_brain.rs",
+        "pure_rust_notes": "Pure-Rust"
+      },
+      {
+        "name": "windows-sys",
+        "version": "0.59",
+        "default_features": false,
+        "features": [
+          "Win32_Foundation",
+          "Win32_Graphics_Gdi",
+          "Win32_Security",
+          "Win32_Storage_FileSystem",
+          "Win32_System_Com",
+          "Win32_System_DataExchange",
+          "Win32_System_LibraryLoader",
+          "Win32_System_Memory",
+          "Win32_System_Power",
+          "Win32_System_Registry",
+          "Win32_System_Shutdown",
+          "Win32_System_SystemInformation",
+          "Win32_System_Threading",
+          "Win32_Media_Audio",
+          "Win32_Media_Audio_Endpoints",
+          "Win32_UI_Input_KeyboardAndMouse",
+          "Win32_UI_Shell",
+          "Win32_UI_WindowsAndMessaging"
+        ],
+        "purpose": "Native Win32 tray (Shell_NotifyIconW), SendInput, SetThreadExecutionState, HKCU autostart, GetDiskFreeSpaceExW, WASAPI EndpointVolume 1% Auto-Dim",
+        "pure_rust_notes": "Raw Windows API bindings; avoids tray-icon/enigo duplicate binding trees to keep binary small and idle RAM <25 MB"
+      }
+    ],
+    "notes": {
+      "ring_vs_pure_rust": "ring (pulled by reqwest 0.12 rustls-tls, rustls, tokio-rustls, rcgen) compiles small C/ASM via cc + VS BuildTools cl.exe while strictly eliminating aws-lc-rs (CMake+NASM), native-tls/OpenSSL, and libopus. Wave 1 Core-Architect-Agent MUST verify `cargo tree -i aws-lc-rs` returns 0 matches. Switching to pure-Rust rustls-rustcrypto would require amending R4's literal reqwest features = [\"json\", \"rustls-tls\"] lock.",
+      "tray_and_input_alternatives": "tray-icon and enigo are pure-Rust on Windows, but windows-sys is locked as primary to reuse Miqat's proven implementations without muda/winit/windows dependency bloat."
+    }
+  },
+  "module_map": {
+    "modules": [
+      {
+        "target_path": "Cargo.toml",
+        "responsibility": "Package \"jisr\", locked deps, release profile (opt-level=\"s\", lto=true, codegen-units=1, strip=true)",
+        "legacy_sources": ["Cargo.toml"],
+        "wave": 1,
+        "owner": "Core-Architect-Agent"
+      },
+      {
+        "target_path": "src/main.rs",
+        "responsibility": "CLI flags (--daemon, --headless, --no-tray, --port, --lan-port, --enable-autostart, --mcp-stdio), single-instance check, AppState init, Axum + TLS + Tray/MCP orchestration",
+        "legacy_sources": ["src/main.rs"],
+        "wave": 1,
+        "owner": "Core-Architect-Agent"
+      },
+      {
+        "target_path": "src/security.rs",
+        "responsibility": "JISR_CONFIG_DIR resolution + config/security.toml policy, salted SHA-256 config/devices.json, 60s 256-bit pairing code, 15s IP+device WS tickets, subtle::ConstantTimeEq, 5-fail/15m IP ban, Host/Origin/X-Jisr-Client: 1/CSP headers, local_console_token separation, RFC1918 guard, rcgen+tokio-rustls, buffered logs/security_audit.jsonl (max 5 MB), Panic Lock",
+        "legacy_sources": ["src/config.rs", "src/server.rs (auth/headers)", "src/qr.rs"],
+        "wave": 1,
+        "owner": "Security-Hardening-Agent"
+      },
+      {
+        "target_path": "src/api.rs",
+        "responsibility": "Axum router /api/v1/*, /api/v1/schema, /pair, /mcp, /ws/*, {ok, data, meta} JSON envelope, embedded web/ static assets, WS ticket validation",
+        "legacy_sources": ["src/server.rs"],
+        "wave": 1,
+        "owner": "Core-Architect-Agent"
+      },
+      {
+        "target_path": "src/tray.rs",
+        "responsibility": "Native Win32 Shell_NotifyIconW tray: Open Dashboard, Pair QR, Toggle Net-Bridge, Toggle AudioRelay, 1-Click Panic Lock («قفل طوارئ فوري»), Awake toggle, Abort timer, Quit",
+        "legacy_sources": ["src/tray.rs"],
+        "wave": 1,
+        "owner": "Core-Architect-Agent"
+      },
+      {
+        "target_path": "src/deck.rs",
+        "responsibility": "Multi-page JSON Stream Deck (config/deck_config.json), visual editor CRUD, preset macros (cinema_sleep, night_render, instant_privacy, deep_focus)",
+        "legacy_sources": ["src/server.rs (/api/macro)"],
+        "wave": 1,
+        "owner": "Core-Architect-Agent"
+      },
+      {
+        "target_path": "src/input.rs",
+        "responsibility": "Binary /ws/input + POST /api/v1/input & /api/v1/media (trackpad move/click/2-finger scroll, Unicode SendInput, hotkeys, media/volume/screen_off/ping)",
+        "legacy_sources": ["src/power.rs (Win32RemoteExecutor)"],
+        "wave": 1,
+        "owner": "Core-Architect-Agent"
+      },
+      {
+        "target_path": "src/continuity.rs",
+        "responsibility": "Power scheduler (4 modes, 1190 retry, adjust), Event 1074/1075 sync, Awake thread, Clipboard Sync (arboard), safe URL launcher, Markdown Scratchpad (config/scratchpad.md)",
+        "legacy_sources": ["src/power.rs (PowerManager, clipboard, URL)"],
+        "wave": 1,
+        "owner": "Core-Architect-Agent"
+      },
+      {
+        "target_path": "src/telemetry.rs",
+        "responsibility": "1s /ws/telemetry (zero-idle when receiver_count() == 0), CPU/RAM/Disk/Net/Battery/Top-6 processes, safe process killer (Critical Blacklist), Pomodoro & activity heatmap",
+        "legacy_sources": ["src/power.rs (CpuTracker, telemetry)"],
+        "wave": 1,
+        "owner": "Core-Architect-Agent"
+      },
+      {
+        "target_path": "src/reports.rs",
+        "responsibility": "Pure-Rust printpdf + A4 HTML report with session min/avg/peak stats & optional anonymized AI 3-line summary",
+        "legacy_sources": ["src/pdf_report.rs"],
+        "wave": 1,
+        "owner": "Core-Architect-Agent"
+      },
+      {
+        "target_path": "src/audio_relay.rs",
+        "responsibility": "WASAPI Loopback (cpal on dedicated std::thread), zero-idle short-circuit, PCM s16le over /ws/audio + JSON header, 1% PC Auto-Dim & restore",
+        "legacy_sources": [],
+        "wave": 2,
+        "owner": "Realtime-Engines-Agent"
+      },
+      {
+        "target_path": "src/files.rs",
+        "responsibility": "Bi-directional tokio::io streaming (Jisr_Drops, Jisr_Send), /ws/files, canonical path jail, symlink/junction/ADS/reserved-name rejection, 2 GB cap & 5 GB min free HDD guard",
+        "legacy_sources": [],
+        "wave": 2,
+        "owner": "Realtime-Engines-Agent"
+      },
+      {
+        "target_path": "src/net_bridge.rs",
+        "responsibility": "Pure-Rust HTTP CONNECT + HTTP + SOCKS5 proxy (JISR_PROXY_PORT=8766 on 127.0.0.1), mandatory LAN 407/SOCKS5 auth, anti-SSRF filter, max 64 tunnels, 60s idle timeout, KB/s meter",
+        "legacy_sources": [],
+        "wave": 2,
+        "owner": "Realtime-Engines-Agent"
+      },
+      {
+        "target_path": "src/ai_brain.rs",
+        "responsibility": "OpenAI-compatible BYOK client (JISR_AI_ENDPOINT, JISR_AI_MODEL, JISR_AI_API_KEY; reqwest rustls-tls, 15s timeout), regex PII/secret scrubber, RAM-only proc_N aliasing, enum SafeCommand whitelist, 30s 128-bit confirm_nonce",
+        "legacy_sources": [],
+        "wave": 2,
+        "owner": "Security-Hardening-Agent"
+      },
+      {
+        "target_path": "src/mcp.rs",
+        "responsibility": "JSON-RPC 2.0 MCP server (--mcp-stdio honoring JISR_CONFIG_DIR & POST /mcp), Least-Privilege Sandbox, Resources (jisr://system/telemetry, jisr://workspace/scratchpad, jisr://deck/config)",
+        "legacy_sources": [],
+        "wave": 2,
+        "owner": "Core-Architect-Agent"
+      },
+      {
+        "target_path": "web/",
+        "responsibility": "Responsive RTL PWA (index.html, styles.css, app.js, manifest.json, icon.svg, audio-worklet.js), Dark #06090A + Light #F4F8F9 toggle, JisrAudioPlayer, Ctrl+K, Slash commands, ar-EG Voice, Confirm Modal",
+        "legacy_sources": ["assets/index.html", "assets/styles.css", "assets/app.js", "assets/manifest.json", "assets/icon.svg"],
+        "wave": 1,
+        "owner": "Design-PWA-Agent"
+      },
+      {
+        "target_path": "config/",
+        "responsibility": "config/security.toml, .env.example, mcp_config.example.json, .gitignore (devices.json, tls/, logs/, .env)",
+        "legacy_sources": ["templates/security.toml.example", "templates/env.example", "templates/mcp_config.example.json", ".gitignore"],
+        "wave": 1,
+        "owner": "Security-Hardening-Agent"
+      },
+      {
+        "target_path": "logs/",
+        "responsibility": "Buffered rotating audit log logs/security_audit.jsonl (max 5 MB, 10s flush interval)",
+        "legacy_sources": [],
+        "wave": 1,
+        "owner": "Security-Hardening-Agent"
+      }
+    ],
+    "shared_app_state": {
+      "struct_name": "AppState",
+      "fields": [
+        { "name": "security", "type": "Arc<SecurityManager>" },
+        { "name": "continuity", "type": "Arc<ContinuityManager>" },
+        { "name": "deck", "type": "Arc<DeckManager>" },
+        { "name": "input", "type": "Arc<InputController>" },
+        { "name": "telemetry", "type": "Arc<TelemetryHub>" },
+        { "name": "audio", "type": "Arc<AudioRelayHub>" },
+        { "name": "files", "type": "Arc<FileCageManager>" },
+        { "name": "net_bridge", "type": "Arc<NetBridgeManager>" },
+        { "name": "ai_brain", "type": "Arc<AiOrchestrator>" },
+        { "name": "mcp", "type": "Arc<McpRuntime>" },
+        { "name": "shutdown_tx", "type": "tokio::sync::watch::Sender<bool>" }
+      ]
+    }
+  },
+  "api_and_auth_contract": {
+    "json_envelope": {
+      "success": {
+        "ok": true,
+        "data": "object|array|null",
+        "meta": {
+          "version": "v1",
+          "timestamp": "ISO-8601 UTC",
+          "request_id": "string"
+        }
+      },
+      "error": {
+        "ok": false,
+        "data": {
+          "code": "string",
+          "message": "string"
+        },
+        "meta": {
+          "version": "v1",
+          "timestamp": "ISO-8601 UTC",
+          "request_id": "string"
+        },
+        "http_statuses": [400, 401, 403, 404, 429, 500, 503]
+      }
+    },
+    "http_routes": {
+      "public_and_local_console_bootstrap": [
+        { "method": "GET", "path": "/api/v1/health", "auth": "public" },
+        { "method": "GET", "path": "/api/v1/schema", "auth": "public" },
+        { "method": "GET", "path": "/pair", "auth": "local_console_token only (blocked for unpaired 127.0.0.1 ADB-forwarded clients)" },
+        { "method": "GET", "path": "/api/v1/auth/qr.svg", "auth": "local_console_token only" },
+        { "method": "GET", "path": "/api/v1/auth/status", "auth": "public (reports auth/lock status without leaking secrets)" },
+        { "method": "POST", "path": "/api/v1/auth/pair", "auth": "60s single-use 256-bit pairing code + X-Jisr-Client: 1 -> sets HttpOnly; SameSite=Strict; Path=/ jisr_session cookie" },
+        { "method": "POST", "path": "/api/v1/auth/ws-ticket", "auth": "authenticated session + X-Jisr-Client: 1 -> 15s single-use IP+device-bound ticket" }
+      ],
+      "device_management_and_panic_lock": [
+        { "method": "GET", "path": "/api/v1/auth/devices", "auth": "local_console_token or tray only (blocked for remote/ADB-forwarded tablet sessions)" },
+        { "method": "POST", "path": "/api/v1/auth/devices/:id/revoke", "auth": "local_console_token + X-Jisr-Client: 1" },
+        { "method": "POST", "path": "/api/v1/auth/devices/revoke-all", "auth": "local_console_token + X-Jisr-Client: 1" },
+        { "method": "POST", "path": "/api/v1/auth/panic-lock", "auth": "local_console_token + X-Jisr-Client: 1 (or tray)" }
+      ],
+      "power_and_continuity": [
+        { "method": "GET", "path": "/api/v1/status", "auth": "session" },
+        { "method": "POST", "path": "/api/v1/power/preview", "auth": "session + X-Jisr-Client: 1" },
+        { "method": "POST", "path": "/api/v1/power/schedule", "auth": "session + X-Jisr-Client: 1" },
+        { "method": "POST", "path": "/api/v1/power/adjust", "auth": "session + X-Jisr-Client: 1" },
+        { "method": "POST", "path": "/api/v1/power/smart-guard", "auth": "session + X-Jisr-Client: 1" },
+        { "method": "POST", "path": "/api/v1/power/smart-guard/cancel", "auth": "session + X-Jisr-Client: 1" },
+        { "method": "POST", "path": "/api/v1/power/abort", "auth": "session + X-Jisr-Client: 1" },
+        { "method": "POST", "path": "/api/v1/power/awake", "auth": "session + X-Jisr-Client: 1" },
+        { "method": "GET", "path": "/api/v1/clipboard", "auth": "session" },
+        { "method": "POST", "path": "/api/v1/clipboard", "auth": "session + X-Jisr-Client: 1" },
+        { "method": "POST", "path": "/api/v1/open-url", "auth": "session + X-Jisr-Client: 1" },
+        { "method": "GET", "path": "/api/v1/scratchpad", "auth": "session" },
+        { "method": "PUT", "path": "/api/v1/scratchpad", "auth": "session + X-Jisr-Client: 1" }
+      ],
+      "input_and_deck": [
+        { "method": "POST", "path": "/api/v1/input", "auth": "session + X-Jisr-Client: 1" },
+        { "method": "POST", "path": "/api/v1/media", "auth": "session + X-Jisr-Client: 1" },
+        { "method": "GET", "path": "/api/v1/deck", "auth": "session" },
+        { "method": "PUT", "path": "/api/v1/deck", "auth": "session + X-Jisr-Client: 1" },
+        { "method": "POST", "path": "/api/v1/deck/run", "auth": "session + X-Jisr-Client: 1" }
+      ],
+      "telemetry_processes_pomodoro_reports": [
+        { "method": "GET", "path": "/api/v1/telemetry", "auth": "session" },
+        { "method": "POST", "path": "/api/v1/processes/:pid/kill", "auth": "session + X-Jisr-Client: 1 (Critical Blacklist enforced)" },
+        { "method": "GET", "path": "/api/v1/pomodoro", "auth": "session" },
+        { "method": "POST", "path": "/api/v1/pomodoro", "auth": "session + X-Jisr-Client: 1" },
+        { "method": "GET", "path": "/api/v1/reports/html", "auth": "session" },
+        { "method": "GET", "path": "/api/v1/reports/pdf", "auth": "session" }
+      ],
+      "audio_files_net_bridge": [
+        { "method": "GET", "path": "/api/v1/audio/status", "auth": "session" },
+        { "method": "POST", "path": "/api/v1/audio/status", "auth": "session + X-Jisr-Client: 1" },
+        { "method": "GET", "path": "/api/v1/files", "auth": "session" },
+        { "method": "POST", "path": "/api/v1/files/upload", "auth": "session + X-Jisr-Client: 1 (streamed tokio::io to Desktop/Jisr_Drops)" },
+        { "method": "GET", "path": "/api/v1/files/download/:name", "auth": "session (streamed tokio::io from Desktop/Jisr_Send)" },
+        { "method": "GET", "path": "/api/v1/net-bridge", "auth": "session" },
+        { "method": "POST", "path": "/api/v1/net-bridge", "auth": "session + X-Jisr-Client: 1" }
+      ],
+      "ai_and_mcp": [
+        { "method": "POST", "path": "/api/v1/ai/command", "auth": "session + X-Jisr-Client: 1" },
+        { "method": "POST", "path": "/api/v1/ai/confirm", "auth": "session + X-Jisr-Client: 1 (30s single-use 128-bit confirm_nonce)" },
+        { "method": "POST", "path": "/mcp", "auth": "authenticated JSON-RPC 2.0" }
+      ]
+    },
+    "websocket_routes": [
+      {
+        "path": "/ws/audio",
+        "ticket_policy": "15s single-use IP+device-bound ?ticket=... burned immediately on upgrade + strict Origin check",
+        "protocol": "Initial JSON metadata frame (sample_rate, channels, format: pcm_s16le) followed by binary PCM s16le frames; triggers 1% PC Auto-Dim on first client and restores on last disconnect"
+      },
+      {
+        "path": "/ws/telemetry",
+        "ticket_policy": "15s single-use IP+device-bound ?ticket=... burned immediately on upgrade + strict Origin check",
+        "protocol": "1s JSON telemetry snapshots; short-circuited when receiver_count() == 0"
+      },
+      {
+        "path": "/ws/input",
+        "ticket_policy": "15s single-use IP+device-bound ?ticket=... burned immediately on upgrade + strict Origin check",
+        "protocol": "Low-latency binary/compact touchpad & keyboard stream (move, click, scroll, type, hotkey)"
+      },
+      {
+        "path": "/ws/files",
+        "ticket_policy": "15s single-use IP+device-bound ?ticket=... burned immediately on upgrade + strict Origin check",
+        "protocol": "Real-time Jisr_Drops / Jisr_Send file list & transfer progress events"
+      }
+    ],
+    "zero_trust_controls": {
+      "no_url_secrets": true,
+      "pairing": {
+        "code_bits": 256,
+        "ttl_secs": 60,
+        "single_use": true,
+        "qr_encoded": true,
+        "device_store": "config/devices.json (salted SHA-256 hashes only)"
+      },
+      "session_cookie": "jisr_session=<token>; HttpOnly; SameSite=Strict; Path=/",
+      "csrf_header": "X-Jisr-Client: 1",
+      "ws_tickets": {
+        "ttl_secs": 15,
+        "single_use": true,
+        "bound_to": ["caller_ip", "device_id"]
+      },
+      "constant_time_eq": "subtle::ConstantTimeEq for all tokens, tickets, hashes, and proxy credentials",
+      "rate_limiter": {
+        "max_failed_attempts": 5,
+        "ip_ban_minutes": 15,
+        "http_status": 429,
+        "audit_logged": true
+      },
+      "browser_shield": {
+        "host_whitelist": ["127.0.0.1:<port>", "localhost:<port>", "bound_local_ipv4:<port>"],
+        "strict_origin_check": true,
+        "wildcard_cors_forbidden": true,
+        "headers": {
+          "X-Content-Type-Options": "nosniff",
+          "X-Frame-Options": "DENY",
+          "Referrer-Policy": "no-referrer",
+          "Content-Security-Policy": "default-src 'self'; connect-src 'self' ws: wss:; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; worker-src 'self' blob:"
+        }
+      },
+      "transport_isolation": {
+        "default_bind_mode": "loopback",
+        "default_http_bind": "127.0.0.1:8765",
+        "default_proxy_bind": "127.0.0.1:8766",
+        "rfc1918_guard_in_lan_mode": true,
+        "optional_lan_tls": "rcgen + tokio-rustls (ring provider), persisted in config/tls/ with SHA-256 fingerprint logged on startup"
+      },
+      "usb_adb_reverse_privilege_separation": {
+        "problem": "adb reverse forwards tablet requests to Windows 127.0.0.1, so ip.is_loopback() cannot distinguish PC console from tablet",
+        "control": "jisr.exe / src/tray.rs mints ephemeral per-launch 256-bit local_console_token passed only to locally launched PC browser window; unpaired 127.0.0.1 clients without this capability cannot view /pair, /api/v1/auth/qr.svg, list/revoke devices, or unlock Panic Lock and must complete POST /api/v1/auth/pair"
+      },
+      "filesystem_cage": {
+        "allowed_roots": ["Desktop/Jisr_Drops", "Desktop/Jisr_Send"],
+        "canonical_root_check": true,
+        "rejected": ["symlinks", "windows_junctions", "hidden_files", "system_files", "slash_backslash", "null_bytes", "control_chars", "ntfs_ads_colon", "reserved_names(CON,PRN,AUX,NUL,COM1-COM9,LPT1-LPT9)"],
+        "streaming": "tokio::io",
+        "max_upload_mb": 2048,
+        "min_free_disk_gb": 5
+      },
+      "net_bridge": {
+        "protocols": ["HTTP CONNECT", "HTTP", "SOCKS5"],
+        "default_bind": "127.0.0.1:8766",
+        "lan_auth": "mandatory HTTP 407 Proxy-Authorization / SOCKS5 username+password via subtle::ConstantTimeEq",
+        "anti_ssrf_blocked": ["127.0.0.0/8", "169.254.0.0/16", "0.0.0.0/8", "::1", "fe80::/10", "ff00::/8", "multicast", "private_lan_targets_when_block_private_lan_targets_true"],
+        "max_concurrent_tunnels": 64,
+        "idle_timeout_secs": 60
+      },
+      "ai_privacy_gate": {
+        "regex_scrubber": ["windows_unix_paths", "emails", "jwt_eyJ", "bearer_tokens", "api_keys(sk-,gsk_,or-,ghp_,AIza,xoxb-)", "sensitive_numeric_sequences"],
+        "never_transmitted": ["clipboard_text", "filenames", "window_titles", "real_process_names_or_pids"],
+        "process_aliasing": "RAM-only ephemeral proc_N -> PID map",
+        "command_whitelist": "enum SafeCommand (zero raw shell execution)",
+        "confirm_nonce": {
+          "bits": 128,
+          "ttl_secs": 30,
+          "single_use": true,
+          "required_for": ["ScheduleShutdown", "KillAliasedProcess"]
+        }
+      },
+      "mcp_sandbox": {
+        "transports": ["--mcp-stdio (honors JISR_CONFIG_DIR)", "POST /mcp"],
+        "tools_enabled_by_default": [
+          "jisr_get_telemetry",
+          "jisr_set_volume",
+          "jisr_toggle_night_mode",
+          "jisr_start_pomodoro",
+          "jisr_generate_pdf_report",
+          "jisr_list_shared_files"
+        ],
+        "tools_disabled_by_default": [
+          "jisr_clipboard_read (security.toml allow_clipboard_read = false)",
+          "jisr_clipboard_write (security.toml allow_clipboard_write = false)",
+          "jisr_run_deck_macro (security.toml allow_deck_macros = false)"
+        ],
+        "permanently_forbidden": [
+          "raw_shell_execution",
+          "file_upload_or_overwrite",
+          "process_killing",
+          "power_shutdown",
+          "security_config_mutation"
+        ],
+        "resources": [
+          "jisr://system/telemetry",
+          "jisr://workspace/scratchpad",
+          "jisr://deck/config"
+        ],
+        "audit_logged": true
+      },
+      "audit_log_and_panic_lock": {
+        "audit_log_path": "logs/security_audit.jsonl",
+        "max_log_mb": 5,
+        "flush_interval_secs": 10,
+        "ram_ring_buffered": true,
+        "panic_lock_effects": [
+          "Terminate all active WebSockets (/ws/audio, /ws/telemetry, /ws/input, /ws/files)",
+          "Drop all active Net-Bridge proxy tunnels",
+          "Burn all pending pairing codes, WS tickets, and confirm_nonces",
+          "Disable LAN exposure",
+          "Lock server (403/503) until manually unlocked on local PC (tray or local console)"
+        ]
+      },
+      "target_host_budget": {
+        "idle_ram_mb_max": 25,
+        "idle_cpu": "~0% (short-circuit WASAPI capture & telemetry broadcast when receiver_count() == 0)",
+        "hdd_protection": "RAM ring-buffered audit/telemetry flush every 10s; tokio::io streaming with 5 GB min free disk guard"
+      }
+    }
+  },
+  "open_risks": [
+    {
+      "id": 1,
+      "severity": "CRITICAL",
+      "category": "Legacy Auth",
+      "title": "Static 6-digit PIN, plaintext tokens in config.json, and #pair=PIN QR",
+      "legacy_location": "src/config.rs, src/server.rs",
+      "description": "Legacy stores trusted_tokens in plaintext JSON, uses a reusable static 6-digit PIN, and enforces only a 30s rate-limit ban.",
+      "mitigation": "Replace with 256-bit 60s single-use QR pairing code, salted SHA-256 hashes in config/devices.json, 15s single-use IP+device-bound WS tickets, subtle::ConstantTimeEq, and 15-min IP ban after 5 failures."
+    },
+    {
+      "id": 2,
+      "severity": "HIGH",
+      "category": "Legacy Crate Conflict",
+      "title": "tiny_http = \"0.12\" blocking sync HTTP server",
+      "legacy_location": "Cargo.toml:14, Cargo.lock:352",
+      "description": "Spawns OS threads per request (max 32 workers); cannot host WebSockets (/ws/audio, /ws/telemetry, /ws/input, /ws/files), cannot stream 2 GB files via tokio::io, and lacks tokio-rustls integration.",
+      "mitigation": "Remove tiny_http in Wave 1; replace with axum 0.7 + tokio 1 (rt-multi-thread, ws, io-util)."
+    },
+    {
+      "id": 3,
+      "severity": "HIGH",
+      "category": "C-Toolchain Boundary",
+      "title": "aws-lc-rs / native-tls / ring C-Toolchain Boundary on Windows",
+      "legacy_location": "Cargo.toml (Wave 1 upgrade deps)",
+      "description": "cl, cmake, nasm, clang, and gcc are absent from default PATH, while VS BuildTools cl.exe is installed. Default tokio-rustls 0.26 or rcgen 0.13 features pull aws-lc-rs (requires CMake+NASM -> fails build). reqwest 0.12 rustls-tls and ring features pull ring (C/ASM compiled via cc + VS BuildTools cl.exe), which is not pure-Rust though it avoids aws-lc-rs, native-tls/OpenSSL, libopus, CMake, LLVM, and NASM.",
+      "mitigation": "Lock reqwest (default-features=false, features=[\"json\", \"rustls-tls\"]), rustls (default-features=false, features=[\"ring\", \"logging\", \"std\", \"tls12\"]), tokio-rustls (default-features=false, features=[\"ring\", \"logging\", \"tls12\"]), rcgen (default-features=false, features=[\"crypto\", \"ring\", \"pem\"]). Verify `cargo tree -i aws-lc-rs` is empty in Wave 1. Eliminating ring via pure-Rust rustls-rustcrypto would require explicit user approval to amend R4's literal reqwest feature lock."
+    },
+    {
+      "id": 4,
+      "severity": "HIGH",
+      "category": "Legacy PDF Dependency",
+      "title": "Headless Edge/Chrome process spawning for PDF reports",
+      "legacy_location": "src/pdf_report.rs",
+      "description": "Spawning msedge.exe or chrome.exe causes heavy RAM/disk pressure on 8 GB RAM / 500 GB HDD and fails if neither browser is installed.",
+      "mitigation": "Replace primary PDF engine in src/reports.rs with pure-Rust printpdf 0.7 (default-features=false), keeping HTML A4 view as lightweight browser-viewable alternative."
+    },
+    {
+      "id": 5,
+      "severity": "MEDIUM",
+      "category": "Localhost Bypass",
+      "title": "Legacy is_authorized(is_local=true) trusts all 127.0.0.1 traffic under USB adb reverse",
+      "legacy_location": "src/server.rs:129",
+      "description": "Over USB adb reverse tcp:8765 tcp:8765, tablet traffic arrives at Windows 127.0.0.1, so ip.is_loopback() alone cannot distinguish the PC desktop console from an ADB-forwarded tablet.",
+      "mitigation": "Enforce strict Host/Origin/X-Jisr-Client: 1 on ALL requests, and separate local-PC console privileges from ADB-forwarded loopback clients using an ephemeral per-launch local_console_token (or tray-only action). Unpaired 127.0.0.1 clients cannot access /pair, /api/v1/auth/qr.svg, device listing/revocation, or Panic Lock unlock, and must pair via POST /api/v1/auth/pair."
+    },
+    {
+      "id": 6,
+      "severity": "MEDIUM",
+      "category": "Thread Affinity",
+      "title": "cpal::Stream !Send/!Sync WASAPI COM thread affinity",
+      "legacy_location": "src/audio_relay.rs (Wave 2 target)",
+      "description": "cpal::Stream on Windows WASAPI COM is !Send / !Sync; moving across tokio .await points fails compilation or panics COM.",
+      "mitigation": "Run cpal WASAPI Loopback strictly on a dedicated std::thread with CoInitializeEx, communicating audio frames to tokio via bounded broadcast/mpsc channels and short-circuiting capture when receiver_count() == 0."
+    },
+    {
+      "id": 7,
+      "severity": "MEDIUM",
+      "category": "Network Exposure",
+      "title": "Legacy lan_enabled: true default and 0.0.0.0 bind",
+      "legacy_location": "src/config.rs:196, src/server.rs:265",
+      "description": "Legacy binds 0.0.0.0:8765 on startup by default and trusts Host: <hostname>.local.",
+      "mitigation": "Default bind_mode = \"loopback\" (127.0.0.1:8765, 127.0.0.1:8766), disable LAN until explicitly enabled, and enforce RFC1918 subnet check when enabled."
+    },
+    {
+      "id": 8,
+      "severity": "MEDIUM",
+      "category": "Resource & HDD Budget",
+      "title": "Mechanical 500 GB HDD wear & 8 GB RAM OOM risk",
+      "legacy_location": "src/power.rs (state.json writes), file transfers",
+      "description": "Frequent state.json/config.json/audit disk writes thrash mechanical HDD; buffered uploads could OOM 8 GB RAM.",
+      "mitigation": "Buffer audit/telemetry logs in RAM ring buffers flushed every 10s (5 MB rotation), stream uploads/downloads with tokio::io + 5 GB min free HDD guard, and configure sysinfo with minimal refresh kinds."
+    },
+    {
+      "id": 9,
+      "severity": "LOW",
+      "category": "Lockfile Metadata",
+      "title": "Legacy Cargo.lock transitive cc via iana-time-zone-haiku",
+      "legacy_location": "Cargo.lock:33, Cargo.lock:134",
+      "description": "chrono -> iana-time-zone -> iana-time-zone-haiku -> cc exists in lockfile (target-cfg gated to Haiku only, never built on Windows).",
+      "mitigation": "Harmless on Windows; verify `cargo tree -e normal --target x86_64-pc-windows-msvc` shows zero unintended C/C++ build invocations for jisr."
+    }
+  ],
+  "ready_for_wave_1": true
+}

@@ -1,0 +1,53 @@
+# Jisr (جِسر) — Least-Privilege Security Policy
+# Safe defaults: loopback-first, high-risk MCP tools disabled, anti-SSRF enabled.
+
+[network]
+bind_mode = "loopback"            # "loopback" (127.0.0.1 via USB ADB - safest) or "lan"
+http_port = 8765
+enforce_rfc1918_only = true
+tls_enabled = false               # Set true to auto-generate pure-Rust self-signed LAN TLS cert
+
+[auth]
+pairing_code_ttl_secs = 60
+ws_ticket_ttl_secs = 15
+max_failed_attempts = 5
+ip_ban_minutes = 15
+require_csrf_header = true
+
+[files]
+max_upload_mb = 2048              # 2 GB streaming cap
+min_free_disk_gb = 5              # Abort upload if HDD free space drops below 5 GB
+allow_symlinks = false
+
+[net_bridge]
+enabled_on_startup = false
+bind_mode = "loopback"            # "loopback" (127.0.0.1:8766) or "lan" (forces auth)
+proxy_port = 8766
+max_concurrent_tunnels = 64
+idle_timeout_secs = 60
+block_private_lan_targets = true  # Anti-SSRF protection for router & local services
+
+[ai_brain]
+enabled = true
+confirm_nonce_ttl_secs = 30
+scrub_pii_and_secrets = true
+enable_process_aliasing = true
+
+[mcp]
+# Safe read-only & low-risk tools (enabled by default)
+allow_telemetry = true
+allow_volume = true
+allow_night_mode = true
+allow_pomodoro = true
+allow_pdf_report = true
+allow_list_shared_files = true
+
+# High-risk tools (DISABLED by default — enable manually only if needed)
+allow_clipboard_read = false
+allow_clipboard_write = false
+allow_deck_macros = false
+
+[audit]
+log_path = "logs/security_audit.jsonl"
+max_log_mb = 5
+flush_interval_secs = 10

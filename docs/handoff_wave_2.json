@@ -1,0 +1,57 @@
+{
+  "wave": 2,
+  "implemented_modules": [
+    "Cargo.toml",
+    "src/audio_relay.rs",
+    "src/files.rs",
+    "src/net_bridge.rs",
+    "src/ai_brain.rs",
+    "src/mcp.rs",
+    "src/api.rs",
+    "src/security.rs",
+    "src/main.rs",
+    "src/tray.rs",
+    "templates/mcp_config.example.json",
+    "web/audio-worklet.js",
+    "web/index.html",
+    "web/styles.css",
+    "web/app.js"
+  ],
+  "new_routes": [
+    "GET /audio-worklet.js",
+    "GET /api/v1/audio/status",
+    "POST /api/v1/audio/status",
+    "GET /api/v1/files",
+    "POST /api/v1/files/upload",
+    "GET /api/v1/files/download/:name",
+    "GET /api/v1/net-bridge",
+    "POST /api/v1/net-bridge",
+    "POST /api/v1/ai/command",
+    "POST /api/v1/ai/confirm",
+    "POST /mcp",
+    "GET /ws/audio",
+    "GET /ws/files"
+  ],
+  "mcp_tools_exposed": [
+    "jisr_get_telemetry",
+    "jisr_set_volume",
+    "jisr_toggle_night_mode",
+    "jisr_start_pomodoro",
+    "jisr_generate_pdf_report",
+    "jisr_list_shared_files"
+  ],
+  "mcp_tools_disabled_by_default": [
+    "jisr_clipboard_read",
+    "jisr_clipboard_write",
+    "jisr_run_deck_macro"
+  ],
+  "cargo_check_status": "pass",
+  "warnings_count": 0,
+  "banned_crates_count": 0,
+  "notes_for_wave_3": [
+    "Run full Red-Team verification checklist in docs/security-spec.md",
+    "Write adversarial integration tests under tests/ and CI workflow .github/workflows/ci.yml",
+    "Rewrite README.md for Jisr with USB adb reverse instructions and remove legacy root miqat.exe if still present",
+    "Run cargo build --release and verify idle RAM < 25 MB"
+  ]
+}

@@ -1,6 +1,14 @@
 /target/
 *.pdf
 *.log
+jisr.exe
+miqat.exe
+.env
 state.json
 config.json
-miqat.exe
+config/devices.json
+config/state.json
+config/pomodoro.json
+config/tls/
+logs/
+_backup_miqat_legacy/

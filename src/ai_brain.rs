@@ -1,0 +1,1511 @@
+//! Zero-Knowledge BYOK AI Orchestrator (`src/ai_brain.rs`):
+//! - Pre-compiled `regex::Regex` scrubber via `OnceLock` (paths, emails, JWTs, Bearer tokens, API keys, long numbers)
+//! - Ephemeral RAM-only Process Aliasing (`proc_1` -> `(pid, name)`); outbound payloads carry only `proc_N`, CPU%, RAM MB
+//! - Strict `enum SafeCommand` whitelist with ZERO raw shell execution
+//! - 128-bit single-use `confirm_nonce` (30s TTL) bound to `caller_id` via `hmac::Hmac<Sha256>` + `subtle::ConstantTimeEq`
+//! - PID-reuse guard binding `(pid, expected_process_name)` inside `PendingAiAction` and re-verifying live OS process name
+//! - BYOK `reqwest::Client` (`15s` timeout, rustls `ring`) with defensive markdown fence stripping & Arabic offline fallback
+//! - ASCII-safe `summarize_for_pdf_report` for `GET /api/v1/reports/pdf?ai=1`
+
+use crate::continuity::{ContinuityManager, PowerStatus};
+use crate::deck::DeckManager;
+use crate::input::InputController;
+use crate::security::{ct_eq_str, random_hex_128, SecurityManager};
+use crate::telemetry::{KillError, TelemetryHub, TelemetrySnapshot};
+use hmac::{Hmac, Mac};
+use rand::rngs::OsRng;
+use rand::RngCore;
+use regex::Regex;
+use reqwest::Client;
+use serde::{Deserialize, Serialize};
+use serde_json::json;
+use sha2::Sha256;
+use std::collections::HashMap;
+use std::net::IpAddr;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex, OnceLock};
+use std::time::{Duration, Instant};
+use subtle::ConstantTimeEq;
+use sysinfo::{Pid, ProcessesToUpdate, System};
+
+type HmacSha256 = Hmac<Sha256>;
+
+const MAX_PENDING_ACTIONS: usize = 64;
+const MAX_PROMPT_CHARS: usize = 4000;
+const AI_HTTP_TIMEOUT_SECS: u64 = 15;
+
+struct ScrubRegexes {
+    jwt: Regex,
+    bearer: Regex,
+    api_key: Regex,
+    email: Regex,
+    win_path: Regex,
+    unc_path: Regex,
+    unix_path: Regex,
+    long_num: Regex,
+}
+
+static SCRUB_REGEXES: OnceLock<ScrubRegexes> = OnceLock::new();
+
+fn scrub_regexes() -> &'static ScrubRegexes {
+    SCRUB_REGEXES.get_or_init(|| ScrubRegexes {
+        jwt: Regex::new(
+            r"(?-u:\b)eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}(?-u:\b)",
+        )
+        .expect("valid jwt regex"),
+        bearer: Regex::new(r"(?-u:\b)[Bb][Ee][Aa][Rr][Ee][Rr][ \t\r\n]+[A-Za-z0-9._~+/=-]{6,}")
+            .expect("valid bearer regex"),
+        api_key: Regex::new(
+            r"(?-u:\b)(?:sk-[A-Za-z0-9_-]{6,}|gsk_[A-Za-z0-9_-]{6,}|or-[A-Za-z0-9_-]{6,}|ghp_[A-Za-z0-9]{6,}|AIza[0-9A-Za-z_-]{10,}|xoxb-[0-9A-Za-z-]{8,})(?-u:\b)",
+        )
+        .expect("valid api key regex"),
+        email: Regex::new(r"(?-u:\b)[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}(?-u:\b)")
+            .expect("valid email regex"),
+        win_path: Regex::new(r#"(^|[ \t\r\n"'(=])([A-Za-z]:[\\/][^ \t\r\n"'<>|*?]*)"#)
+            .expect("valid windows path regex"),
+        unc_path: Regex::new(
+            r#"(^|[ \t\r\n"'(=])(\\\\[^ \t\r\n\\"'<>|*?]+\\[^ \t\r\n"'<>|*?]*)"#,
+        )
+        .expect("valid unc path regex"),
+        unix_path: Regex::new(
+            r#"(^|[ \t\r\n"'(=])((?:~|/(?:home|Users|etc|var|tmp|opt|usr|root|mnt|srv|bin|sbin|lib|dev|proc|sys|Volumes|Applications|Library))(?:/[^ \t\r\n"'<>|*?]*)*|(?:/[A-Za-z0-9._-]+){2,}/?)"#,
+        )
+        .expect("valid unix path regex"),
+        long_num: Regex::new(r"(?-u:\b)[0-9]{9,19}(?-u:\b)").expect("valid long num regex"),
+    })
+}
+
+/// Scrubs PII, local paths, emails, JWTs, Bearer tokens, API keys, and sensitive numeric sequences.
+pub fn scrub_text(input: &str) -> String {
+    let rx = scrub_regexes();
+    let s1 = rx.jwt.replace_all(input, "[JWT]");
+    let s2 = rx.bearer.replace_all(&s1, "Bearer [TOKEN]");
+    let s3 = rx.api_key.replace_all(&s2, "[API_KEY]");
+    let s4 = rx.email.replace_all(&s3, "[EMAIL]");
+    let s5 = rx.win_path.replace_all(&s4, "${1}[PATH]");
+    let s6 = rx.unc_path.replace_all(&s5, "${1}[PATH]");
+    let s7 = rx.unix_path.replace_all(&s6, "${1}[PATH]");
+    let s8 = rx.long_num.replace_all(&s7, "[NUM]");
+    s8.into_owned()
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum SafeCommand {
+    ScheduleShutdown {
+        action: String,
+        seconds: u64,
+        #[serde(default)]
+        force: bool,
+    },
+    AbortPower,
+    SetVolume {
+        command: String,
+    },
+    ToggleNightMode {
+        enabled: bool,
+    },
+    ToggleAwake {
+        enabled: bool,
+    },
+    StartPomodoro {
+        action: String,
+        #[serde(default)]
+        focus_minutes: Option<u32>,
+        #[serde(default)]
+        break_minutes: Option<u32>,
+    },
+    RunDeckMacro {
+        preset: String,
+    },
+    KillAliasedProcess {
+        alias: String,
+    },
+    ReplyOnly {
+        message_ar: String,
+    },
+}
+
+#[derive(Debug, Clone)]
+struct AliasedProcessEntry {
+    pid: u32,
+    name: String,
+    cpu_percent: f32,
+    memory_mb: f64,
+    critical: bool,
+}
+
+#[derive(Debug, Clone, Serialize)]
+struct OutboundProcessView {
+    alias: String,
+    cpu_percent: f32,
+    memory_mb: f64,
+}
+
+#[derive(Clone)]
+struct PendingAiAction {
+    nonce: String,
+    hmac_tag: [u8; 32],
+    caller_id: String,
+    command: SafeCommand,
+    bound_process: Option<(u32, String)>,
+    summary_ar: String,
+    expires_at: Instant,
+    used: bool,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct AiCommandResponse {
+    pub mode: String,
+    pub requires_confirmation: bool,
+    pub confirm_nonce: Option<String>,
+    pub expires_in_secs: Option<u64>,
+    pub action_summary_ar: String,
+    pub reply_ar: String,
+    pub command: Option<SafeCommand>,
+    pub used_fallback: bool,
+    pub scrubbed_prompt: String,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct AiConfirmResponse {
+    pub executed: bool,
+    pub action_summary_ar: String,
+    pub reply_ar: String,
+    pub command: SafeCommand,
+}
+
+#[derive(Debug)]
+pub enum AiError {
+    BadInput(String),
+    PanicLocked,
+    InvalidOrExpiredNonce(String),
+    ProcessMismatch(String),
+    ExecutionFailed(String),
+}
+
+#[derive(Deserialize)]
+struct LlmChatResponse {
+    choices: Vec<LlmChoice>,
+}
+
+#[derive(Deserialize)]
+struct LlmChoice {
+    message: LlmMessage,
+}
+
+#[derive(Deserialize)]
+struct LlmMessage {
+    content: Option<String>,
+}
+
+#[derive(Deserialize)]
+struct LlmParsedPayload {
+    #[serde(flatten)]
+    command: SafeCommand,
+    #[serde(default)]
+    summary_ar: Option<String>,
+    #[serde(default)]
+    reply_ar: Option<String>,
+}
+
+pub struct AiOrchestrator {
+    security: Arc<SecurityManager>,
+    continuity: Arc<ContinuityManager>,
+    deck: Arc<DeckManager>,
+    input: Arc<InputController>,
+    telemetry: Arc<TelemetryHub>,
+    http_client: Client,
+    hmac_key: [u8; 32],
+    process_aliases: Mutex<HashMap<String, AliasedProcessEntry>>,
+    pending_actions: Mutex<Vec<PendingAiAction>>,
+    night_mode: AtomicBool,
+    offline_only: AtomicBool,
+}
+
+impl AiOrchestrator {
+    pub fn new(
+        security: Arc<SecurityManager>,
+        continuity: Arc<ContinuityManager>,
+        deck: Arc<DeckManager>,
+        input: Arc<InputController>,
+        telemetry: Arc<TelemetryHub>,
+    ) -> Arc<Self> {
+        crate::security::install_ring_default_provider();
+
+        let mut hmac_key = [0u8; 32];
+        OsRng.fill_bytes(&mut hmac_key);
+
+        let http_client = Client::builder()
+            .timeout(Duration::from_secs(AI_HTTP_TIMEOUT_SECS))
+            .redirect(reqwest::redirect::Policy::none())
+            .build()
+            .unwrap_or_else(|_| Client::new());
+
+        Arc::new(Self {
+            security,
+            continuity,
+            deck,
+            input,
+            telemetry,
+            http_client,
+            hmac_key,
+            process_aliases: Mutex::new(HashMap::new()),
+            pending_actions: Mutex::new(Vec::new()),
+            night_mode: AtomicBool::new(false),
+            offline_only: AtomicBool::new(false),
+        })
+    }
+
+    #[doc(hidden)]
+    pub fn set_offline_for_test(&self, offline: bool) {
+        self.offline_only.store(offline, Ordering::SeqCst);
+    }
+
+    #[doc(hidden)]
+    pub fn force_expire_nonces_for_test(&self) {
+        if let Ok(mut guard) = self.pending_actions.lock() {
+            if let Some(past) = Instant::now().checked_sub(Duration::from_secs(1)) {
+                for item in guard.iter_mut() {
+                    item.expires_at = past;
+                }
+            } else {
+                let now = Instant::now();
+                for item in guard.iter_mut() {
+                    item.expires_at = now;
+                }
+                std::thread::sleep(Duration::from_millis(2));
+            }
+        }
+    }
+
+    #[doc(hidden)]
+    pub fn outbound_aliases_for_test(&self, snap: &TelemetrySnapshot) -> serde_json::Value {
+        let aliases = self.refresh_aliases(snap);
+        serde_json::to_value(aliases).unwrap_or_else(|_| json!([]))
+    }
+
+    pub fn clear_pending_nonces(&self) {
+        if let Ok(mut guard) = self.pending_actions.lock() {
+            guard.clear();
+        }
+    }
+
+    pub fn is_night_mode(&self) -> bool {
+        self.night_mode.load(Ordering::SeqCst)
+    }
+
+    pub fn apply_night_mode(&self, enabled: bool) -> Result<bool, String> {
+        if enabled {
+            let _ = self.input.trigger_remote_command("screen_off")?;
+            self.continuity.record_screen_off_event();
+        } else {
+            let _ = self
+                .input
+                .handle_input_control("move", &json!({ "dx": 1, "dy": 0 }));
+        }
+        self.night_mode.store(enabled, Ordering::SeqCst);
+        Ok(enabled)
+    }
+
+    fn compute_nonce_tag(&self, caller_id: &str, nonce: &str) -> [u8; 32] {
+        let mut mac =
+            HmacSha256::new_from_slice(&self.hmac_key).expect("HMAC accepts 32-byte key");
+        mac.update(caller_id.as_bytes());
+        mac.update(b":");
+        mac.update(nonce.as_bytes());
+        let out = mac.finalize().into_bytes();
+        let mut arr = [0u8; 32];
+        arr.copy_from_slice(&out);
+        arr
+    }
+
+    fn refresh_aliases(&self, snap: &TelemetrySnapshot) -> Vec<OutboundProcessView> {
+        if !self.security.policy().ai_brain.enable_process_aliasing {
+            if let Ok(mut guard) = self.process_aliases.lock() {
+                guard.clear();
+            }
+            return Vec::new();
+        }
+
+        let mut map = HashMap::new();
+        let mut outbound = Vec::new();
+        for (idx, proc_item) in snap.top_processes.iter().take(6).enumerate() {
+            let alias = format!("proc_{}", idx + 1);
+            map.insert(
+                alias.clone(),
+                AliasedProcessEntry {
+                    pid: proc_item.pid,
+                    name: proc_item.name.clone(),
+                    cpu_percent: proc_item.cpu_percent,
+                    memory_mb: proc_item.memory_mb,
+                    critical: proc_item.critical,
+                },
+            );
+            outbound.push(OutboundProcessView {
+                alias,
+                cpu_percent: proc_item.cpu_percent,
+                memory_mb: proc_item.memory_mb,
+            });
+        }
+
+        if let Ok(mut guard) = self.process_aliases.lock() {
+            *guard = map;
+        }
+        outbound
+    }
+
+    fn lookup_alias(&self, alias: &str) -> Option<AliasedProcessEntry> {
+        let normalized = alias.trim().to_ascii_lowercase();
+        self.process_aliases
+            .lock()
+            .ok()
+            .and_then(|g| g.get(&normalized).cloned())
+    }
+
+    pub async fn handle_prompt(
+        &self,
+        caller_id: &str,
+        raw_prompt: &str,
+        peer_ip: Option<IpAddr>,
+    ) -> Result<AiCommandResponse, AiError> {
+        if self.security.is_panic_locked() {
+            self.clear_pending_nonces();
+            return Err(AiError::PanicLocked);
+        }
+
+        let trimmed: String = raw_prompt.trim().chars().take(MAX_PROMPT_CHARS).collect();
+        if trimmed.is_empty() {
+            return Err(AiError::BadInput("الرجاء إدخال أمر أو سؤال واضح.".to_string()));
+        }
+
+        let policy = self.security.policy().ai_brain.clone();
+        let scrubbed_prompt = if policy.scrub_pii_and_secrets {
+            scrub_text(&trimmed)
+        } else {
+            trimmed.clone()
+        };
+
+        let snap = self.telemetry.snapshot("127.0.0.1".to_string());
+        let aliased_outbound = self.refresh_aliases(&snap);
+        let power_status = self.continuity.get_status();
+
+        let offline_only = self.offline_only.load(Ordering::SeqCst);
+        let api_key = if offline_only {
+            String::new()
+        } else {
+            std::env::var("JISR_AI_API_KEY")
+                .unwrap_or_default()
+                .trim()
+                .to_string()
+        };
+
+        let (command, summary_override, reply_override, used_fallback) =
+            if policy.enabled && !offline_only && !api_key.is_empty() {
+                match self
+                    .query_byok_llm(
+                        &api_key,
+                        &scrubbed_prompt,
+                        &snap,
+                        &power_status,
+                        &aliased_outbound,
+                    )
+                    .await
+                {
+                    Ok((cmd, sum_ar, rep_ar)) => (cmd, sum_ar, rep_ar, false),
+                    Err(err_msg) => {
+                        self.security.audit(
+                            "AI_BYOK_FALLBACK",
+                            peer_ip,
+                            Some(caller_id),
+                            &format!("reason={}", scrub_text(&err_msg)),
+                        );
+                        let cmd = offline_fallback_parse(
+                            &scrubbed_prompt,
+                            &snap,
+                            &power_status,
+                            &aliased_outbound,
+                        );
+                        (cmd, None, None, true)
+                    }
+                }
+            } else {
+                let cmd = offline_fallback_parse(
+                    &scrubbed_prompt,
+                    &snap,
+                    &power_status,
+                    &aliased_outbound,
+                );
+                (cmd, None, None, true)
+            };
+
+        let normalized = self.validate_and_normalize_command(command)?;
+
+        match normalized {
+            SafeCommand::ScheduleShutdown { .. } | SafeCommand::KillAliasedProcess { .. } => {
+                self.issue_confirmation_challenge(
+                    caller_id,
+                    normalized,
+                    summary_override,
+                    used_fallback,
+                    scrubbed_prompt,
+                    peer_ip,
+                )
+            }
+            SafeCommand::RunDeckMacro { ref preset }
+                if matches!(
+                    preset.as_str(),
+                    "cinema_sleep" | "night_render" | "instant_privacy"
+                ) =>
+            {
+                self.issue_confirmation_challenge(
+                    caller_id,
+                    normalized,
+                    summary_override,
+                    used_fallback,
+                    scrubbed_prompt,
+                    peer_ip,
+                )
+            }
+            other => self.execute_safe_command_now(
+                caller_id,
+                other,
+                summary_override,
+                reply_override,
+                used_fallback,
+                scrubbed_prompt,
+                peer_ip,
+            ),
+        }
+    }
+
+    fn validate_and_normalize_command(&self, cmd: SafeCommand) -> Result<SafeCommand, AiError> {
+        match cmd {
+            SafeCommand::ScheduleShutdown {
+                action,
+                seconds,
+                force,
+            } => {
+                let act = action.trim().to_ascii_lowercase();
+                if !matches!(
+                    act.as_str(),
+                    "shutdown" | "restart" | "sleep" | "hibernate" | "lock"
+                ) {
+                    return Ok(SafeCommand::ReplyOnly {
+                        message_ar: "أمر الطاقة غير مدعوم في قائمة الأمان المسموحة.".to_string(),
+                    });
+                }
+                Ok(SafeCommand::ScheduleShutdown {
+                    action: act,
+                    seconds: seconds.clamp(0, 86_400),
+                    force,
+                })
+            }
+            SafeCommand::AbortPower => Ok(SafeCommand::AbortPower),
+            SafeCommand::SetVolume { command } => {
+                let c = command.trim().to_ascii_lowercase();
+                if !matches!(c.as_str(), "volume_up" | "volume_down" | "volume_mute") {
+                    return Ok(SafeCommand::ReplyOnly {
+                        message_ar: "أمر الصوت غير مدعوم.".to_string(),
+                    });
+                }
+                Ok(SafeCommand::SetVolume { command: c })
+            }
+            SafeCommand::ToggleNightMode { enabled } => {
+                Ok(SafeCommand::ToggleNightMode { enabled })
+            }
+            SafeCommand::ToggleAwake { enabled } => Ok(SafeCommand::ToggleAwake { enabled }),
+            SafeCommand::StartPomodoro {
+                action,
+                focus_minutes,
+                break_minutes,
+            } => {
+                let act = action.trim().to_ascii_lowercase();
+                let clean_act = if matches!(act.as_str(), "start" | "pause" | "reset" | "skip") {
+                    act
+                } else {
+                    "start".to_string()
+                };
+                Ok(SafeCommand::StartPomodoro {
+                    action: clean_act,
+                    focus_minutes: focus_minutes.map(|m| m.clamp(5, 90)),
+                    break_minutes: break_minutes.map(|m| m.clamp(1, 30)),
+                })
+            }
+            SafeCommand::RunDeckMacro { preset } => {
+                let p = preset.trim().to_ascii_lowercase();
+                if !matches!(
+                    p.as_str(),
+                    "cinema_sleep" | "night_render" | "instant_privacy" | "deep_focus"
+                ) {
+                    return Ok(SafeCommand::ReplyOnly {
+                        message_ar: "الروتين المطلوب غير موجود ضمن الاختصارات المعتمدة.".to_string(),
+                    });
+                }
+                Ok(SafeCommand::RunDeckMacro { preset: p })
+            }
+            SafeCommand::KillAliasedProcess { alias } => {
+                let clean = alias.trim().to_ascii_lowercase();
+                let Some(entry) = self.lookup_alias(&clean) else {
+                    return Ok(SafeCommand::ReplyOnly {
+                        message_ar: format!(
+                            "الاسم المستعار ({clean}) غير موجود في قائمة العمليات النشطة حاليًا."
+                        ),
+                    });
+                };
+                if entry.critical {
+                    return Ok(SafeCommand::ReplyOnly {
+                        message_ar: format!(
+                            "محظور إنهاء العملية المستعارة ({clean}) لأنها عملية نظام حرجة."
+                        ),
+                    });
+                }
+                Ok(SafeCommand::KillAliasedProcess { alias: clean })
+            }
+            SafeCommand::ReplyOnly { message_ar } => {
+                let safe_msg = scrub_text(message_ar.trim());
+                Ok(SafeCommand::ReplyOnly {
+                    message_ar: if safe_msg.is_empty() {
+                        "تمت معالجة الطلب بنجاح.".to_string()
+                    } else {
+                        safe_msg
+                    },
+                })
+            }
+        }
+    }
+
+    fn issue_confirmation_challenge(
+        &self,
+        caller_id: &str,
+        command: SafeCommand,
+        summary_override: Option<String>,
+        used_fallback: bool,
+        scrubbed_prompt: String,
+        peer_ip: Option<IpAddr>,
+    ) -> Result<AiCommandResponse, AiError> {
+        let mut bound_process: Option<(u32, String)> = None;
+        let default_summary = match &command {
+            SafeCommand::ScheduleShutdown {
+                action,
+                seconds,
+                force,
+            } => {
+                let act_ar = crate::continuity::action_label_ar(action);
+                let force_note = if *force { " (إجباري)" } else { "" };
+                if *seconds == 0 {
+                    format!("تنفيذ {act_ar} فورًا{force_note}")
+                } else if *seconds >= 60 {
+                    format!(
+                        "جدولة {act_ar} بعد {} دقيقة و{} ثانية{force_note}",
+                        seconds / 60,
+                        seconds % 60
+                    )
+                } else {
+                    format!("جدولة {act_ar} بعد {seconds} ثانية{force_note}")
+                }
+            }
+            SafeCommand::KillAliasedProcess { alias } => {
+                let entry = self.lookup_alias(alias).ok_or_else(|| {
+                    AiError::ExecutionFailed("العملية المستعارة لم تعد متاحة.".to_string())
+                })?;
+                if entry.critical {
+                    return Err(AiError::ExecutionFailed(
+                        "محظور إنهاء عملية نظام حرجة.".to_string(),
+                    ));
+                }
+                bound_process = Some((entry.pid, entry.name.clone()));
+                format!(
+                    "إنهاء العملية ({alias} — استهلاك المعالج {:.1}% / الذاكرة {:.1} MB)",
+                    entry.cpu_percent, entry.memory_mb
+                )
+            }
+            SafeCommand::RunDeckMacro { preset } => match preset.as_str() {
+                "cinema_sleep" => {
+                    "تشغيل روتين النوم السينمائي (خفض الصوت + إطفاء الشاشة + إغلاق بعد 30 دقيقة)"
+                        .to_string()
+                }
+                "night_render" => {
+                    "تشغيل روتين الرندر الليلي (وضع اليقظة + إغلاق عند هدوء المعالج <12%)"
+                        .to_string()
+                }
+                "instant_privacy" => {
+                    "تشغيل روتين الخصوصية الفورية (كتم الصوت + قفل الشاشة وإطفائها)".to_string()
+                }
+                _ => format!("تشغيل الروتين ({preset})"),
+            },
+            _ => "تأكيد إجراء حساس".to_string(),
+        };
+
+        let summary_ar = summary_override
+            .map(|s| scrub_text(&s))
+            .filter(|s| !s.is_empty())
+            .unwrap_or(default_summary);
+
+        let nonce = random_hex_128();
+        let hmac_tag = self.compute_nonce_tag(caller_id, &nonce);
+        let ttl_secs = self
+            .security
+            .policy()
+            .ai_brain
+            .confirm_nonce_ttl_secs
+            .clamp(5, 300);
+        let expires_at = Instant::now() + Duration::from_secs(ttl_secs);
+
+        if let Ok(mut guard) = self.pending_actions.lock() {
+            let now = Instant::now();
+            guard.retain(|p| !p.used && now <= p.expires_at);
+            if guard.len() >= MAX_PENDING_ACTIONS {
+                let excess = (guard.len() + 1) - MAX_PENDING_ACTIONS;
+                guard.drain(0..excess);
+            }
+            guard.push(PendingAiAction {
+                nonce: nonce.clone(),
+                hmac_tag,
+                caller_id: caller_id.to_string(),
+                command: command.clone(),
+                bound_process,
+                summary_ar: summary_ar.clone(),
+                expires_at,
+                used: false,
+            });
+        }
+
+        self.security.audit(
+            "AI_CONFIRM_CHALLENGE",
+            peer_ip,
+            Some(caller_id),
+            &format!("summary={} ttl={}s", summary_ar, ttl_secs),
+        );
+
+        Ok(AiCommandResponse {
+            mode: "confirm_required".to_string(),
+            requires_confirmation: true,
+            confirm_nonce: Some(nonce),
+            expires_in_secs: Some(ttl_secs),
+            action_summary_ar: summary_ar.clone(),
+            reply_ar: format!("يتطلب هذا الإجراء تأكيدًا صريحًا خلال {ttl_secs} ثانية: {summary_ar}"),
+            command: Some(command),
+            used_fallback,
+            scrubbed_prompt,
+        })
+    }
+
+    fn execute_safe_command_now(
+        &self,
+        caller_id: &str,
+        command: SafeCommand,
+        summary_override: Option<String>,
+        reply_override: Option<String>,
+        used_fallback: bool,
+        scrubbed_prompt: String,
+        peer_ip: Option<IpAddr>,
+    ) -> Result<AiCommandResponse, AiError> {
+        let (mode, action_summary_ar, default_reply) = match &command {
+            SafeCommand::AbortPower => {
+                self.continuity
+                    .abort()
+                    .map_err(AiError::ExecutionFailed)?;
+                (
+                    "executed",
+                    "إلغاء أي مؤقت إغلاق نشط".to_string(),
+                    "تم إلغاء مؤقت الطاقة النشط بنجاح.".to_string(),
+                )
+            }
+            SafeCommand::SetVolume { command: vol_cmd } => {
+                let res = self
+                    .input
+                    .trigger_remote_command(vol_cmd)
+                    .map_err(AiError::ExecutionFailed)?;
+                let lbl = res
+                    .get("label_ar")
+                    .and_then(|v| v.as_str())
+                    .unwrap_or("تحكم بالصوت");
+                (
+                    "executed",
+                    lbl.to_string(),
+                    format!("تم تنفيذ: {lbl}."),
+                )
+            }
+            SafeCommand::ToggleNightMode { enabled } => {
+                self.apply_night_mode(*enabled)
+                    .map_err(AiError::ExecutionFailed)?;
+                let msg = if *enabled {
+                    "تم تفعيل الوضع الليلي وإطفاء شاشة الكمبيوتر."
+                } else {
+                    "تم إيقاف الوضع الليلي وتنشيط الشاشة."
+                };
+                ("executed", msg.to_string(), msg.to_string())
+            }
+            SafeCommand::ToggleAwake { enabled } => {
+                self.continuity.set_awake_mode(*enabled);
+                let msg = if *enabled {
+                    "تم تفعيل وضع اليقظة لمنع سكون الجهاز."
+                } else {
+                    "تم إيقاف وضع اليقظة."
+                };
+                ("executed", msg.to_string(), msg.to_string())
+            }
+            SafeCommand::StartPomodoro {
+                action,
+                focus_minutes,
+                break_minutes,
+            } => {
+                let pomo = self
+                    .telemetry
+                    .control_pomodoro(action, *focus_minutes, *break_minutes)
+                    .map_err(AiError::ExecutionFailed)?;
+                let msg = format!(
+                    "تم تحديث مؤقت التركيز ({}) — المتبقي {} دقيقة.",
+                    pomo.phase,
+                    pomo.remaining_seconds / 60
+                );
+                ("executed", msg.clone(), msg)
+            }
+            SafeCommand::RunDeckMacro { preset } => {
+                if matches!(
+                    preset.as_str(),
+                    "cinema_sleep" | "night_render" | "instant_privacy"
+                ) {
+                    unreachable!("Power-affecting deck macros require confirm_nonce")
+                }
+                let msg = self
+                    .deck
+                    .run_macro(preset, &self.continuity, &self.input)
+                    .map_err(AiError::ExecutionFailed)?;
+                ("executed", msg.clone(), msg)
+            }
+            SafeCommand::ReplyOnly { message_ar } => (
+                if used_fallback {
+                    "offline_fallback"
+                } else {
+                    "reply"
+                },
+                "رد معلوماتي فقط".to_string(),
+                message_ar.clone(),
+            ),
+            SafeCommand::ScheduleShutdown { .. } | SafeCommand::KillAliasedProcess { .. } => {
+                unreachable!("Sensitive actions require confirm_nonce")
+            }
+        };
+
+        let summary_ar = summary_override
+            .map(|s| scrub_text(&s))
+            .filter(|s| !s.is_empty())
+            .unwrap_or(action_summary_ar);
+        let reply_ar = reply_override
+            .map(|s| scrub_text(&s))
+            .filter(|s| !s.is_empty())
+            .unwrap_or(default_reply);
+
+        self.security.audit(
+            "AI_COMMAND_HANDLED",
+            peer_ip,
+            Some(caller_id),
+            &format!("mode={mode} fallback={used_fallback} summary={summary_ar}"),
+        );
+
+        Ok(AiCommandResponse {
+            mode: mode.to_string(),
+            requires_confirmation: false,
+            confirm_nonce: None,
+            expires_in_secs: None,
+            action_summary_ar: summary_ar,
+            reply_ar,
+            command: Some(command),
+            used_fallback,
+            scrubbed_prompt,
+        })
+    }
+
+    pub fn confirm_action(
+        &self,
+        caller_id: &str,
+        confirm_nonce: &str,
+        peer_ip: Option<IpAddr>,
+    ) -> Result<AiConfirmResponse, AiError> {
+        if self.security.is_panic_locked() {
+            self.clear_pending_nonces();
+            self.security.audit(
+                "AI_CONFIRM_BLOCKED_PANIC",
+                peer_ip,
+                Some(caller_id),
+                "Blocked confirm during Panic Lock",
+            );
+            return Err(AiError::PanicLocked);
+        }
+
+        let trimmed = confirm_nonce.trim();
+        if trimmed.is_empty() {
+            return Err(AiError::InvalidOrExpiredNonce(
+                "رمز التأكيد فارغ.".to_string(),
+            ));
+        }
+
+        let expected_tag = self.compute_nonce_tag(caller_id, trimmed);
+        let matched: Option<PendingAiAction> = {
+            let mut guard = self
+                .pending_actions
+                .lock()
+                .map_err(|_| AiError::ExecutionFailed("AI lock poisoned".to_string()))?;
+            let now = Instant::now();
+            guard.retain(|p| !p.used && now <= p.expires_at);
+
+            let mut found_idx: Option<usize> = None;
+            for (idx, item) in guard.iter().enumerate() {
+                let nonce_ok = ct_eq_str(&item.nonce, trimmed);
+                let caller_ok = ct_eq_str(&item.caller_id, caller_id);
+                let tag_ok = bool::from(item.hmac_tag.ct_eq(&expected_tag));
+                if nonce_ok && caller_ok && tag_ok && !item.used && now <= item.expires_at {
+                    found_idx = Some(idx);
+                    break;
+                }
+            }
+
+            if let Some(idx) = found_idx {
+                let mut action = guard.remove(idx);
+                action.used = true;
+                Some(action)
+            } else {
+                None
+            }
+        };
+
+        let pending = matched.ok_or_else(|| {
+            self.security.audit(
+                "AI_CONFIRM_REJECTED",
+                peer_ip,
+                Some(caller_id),
+                "Invalid, expired, reused, or caller-mismatched confirm_nonce",
+            );
+            AiError::InvalidOrExpiredNonce(
+                "رمز التأكيد غير صالح أو انتهت صلاحيته (30 ثانية) أو تم استخدامه مسبقًا.".to_string(),
+            )
+        })?;
+
+        // Re-check Panic Lock right before OS execution
+        if self.security.is_panic_locked() {
+            self.clear_pending_nonces();
+            return Err(AiError::PanicLocked);
+        }
+
+        let reply_ar = match &pending.command {
+            SafeCommand::ScheduleShutdown {
+                action,
+                seconds,
+                force,
+            } => {
+                self.continuity
+                    .schedule(action, *seconds, *force, "أمر ذكي مؤكد (AI)", true)
+                    .map_err(AiError::ExecutionFailed)?;
+                format!("تم التأكيد والتنفيذ: {}", pending.summary_ar)
+            }
+            SafeCommand::KillAliasedProcess { alias } => {
+                let Some((pid, expected_name)) = pending.bound_process.as_ref() else {
+                    return Err(AiError::ExecutionFailed(
+                        "بيانات العملية غير مكتملة.".to_string(),
+                    ));
+                };
+
+                // PID-reuse guard: re-verify live OS process name matches bound expected_process_name
+                let mut sys = System::new();
+                sys.refresh_processes(ProcessesToUpdate::Some(&[Pid::from_u32(*pid)]), true);
+                let live_name = sys
+                    .process(Pid::from_u32(*pid))
+                    .map(|p| p.name().to_string_lossy().into_owned());
+
+                match live_name {
+                    Some(ref actual) if actual.eq_ignore_ascii_case(expected_name) => {}
+                    Some(actual) => {
+                        self.security.audit(
+                            "AI_PID_REUSE_BLOCKED",
+                            peer_ip,
+                            Some(caller_id),
+                            &format!(
+                                "alias={alias} pid={pid} expected={expected_name} actual={actual}"
+                            ),
+                        );
+                        return Err(AiError::ProcessMismatch(
+                            "تم إلغاء التنفيذ: تغيّر اسم العملية لهذا المعرف (حماية إعادة استخدام PID)."
+                                .to_string(),
+                        ));
+                    }
+                    None => {
+                        return Err(AiError::ProcessMismatch(
+                            "العملية المطلوبة انتهت بالفعل قبل التأكيد.".to_string(),
+                        ));
+                    }
+                }
+
+                match self.telemetry.kill_process(*pid) {
+                    Ok(_) => {
+                        self.security.audit(
+                            "AI_PROCESS_KILLED",
+                            peer_ip,
+                            Some(caller_id),
+                            &format!("alias={alias} pid={pid}"),
+                        );
+                        format!("تم إنهاء العملية ({alias}) بنجاح بعد التحقق.")
+                    }
+                    Err(KillError::ForbiddenCritical(name)) => {
+                        return Err(AiError::ExecutionFailed(format!(
+                            "محظور إنهاء عملية نظام حرجة: {name}"
+                        )));
+                    }
+                    Err(KillError::NotFound(_)) => {
+                        return Err(AiError::ProcessMismatch(
+                            "العملية لم تعد موجودة.".to_string(),
+                        ));
+                    }
+                    Err(KillError::Failed(msg)) => {
+                        return Err(AiError::ExecutionFailed(msg));
+                    }
+                }
+            }
+            SafeCommand::RunDeckMacro { preset } => {
+                self.deck
+                    .run_macro(preset, &self.continuity, &self.input)
+                    .map_err(AiError::ExecutionFailed)?
+            }
+            _ => "تم التأكيد.".to_string(),
+        };
+
+        self.security.audit(
+            "AI_CONFIRM_EXECUTED",
+            peer_ip,
+            Some(caller_id),
+            &format!("summary={}", pending.summary_ar),
+        );
+
+        Ok(AiConfirmResponse {
+            executed: true,
+            action_summary_ar: pending.summary_ar,
+            reply_ar,
+            command: pending.command,
+        })
+    }
+
+    async fn query_byok_llm(
+        &self,
+        api_key: &str,
+        scrubbed_prompt: &str,
+        snap: &TelemetrySnapshot,
+        power_status: &PowerStatus,
+        aliased_processes: &[OutboundProcessView],
+    ) -> Result<(SafeCommand, Option<String>, Option<String>), String> {
+        let endpoint = std::env::var("JISR_AI_ENDPOINT")
+            .ok()
+            .map(|s| s.trim().to_string())
+            .filter(|s| !s.is_empty())
+            .unwrap_or_else(|| "https://api.openai.com/v1/chat/completions".to_string());
+        let model = std::env::var("JISR_AI_MODEL")
+            .ok()
+            .map(|s| s.trim().to_string())
+            .filter(|s| !s.is_empty())
+            .unwrap_or_else(|| "gpt-4o-mini".to_string());
+
+        let system_prompt = r#"You are Jisr (جِسر), a zero-knowledge PC assistant speaking Egyptian Arabic.
+Never invent raw shell commands. Respond ONLY with a single JSON object (no markdown fences) matching one of these exact SafeCommand variants:
+1) {"kind":"schedule_shutdown","action":"shutdown|restart|sleep|hibernate|lock","seconds":0..86400,"force":false,"summary_ar":"..."}
+2) {"kind":"abort_power","summary_ar":"...","reply_ar":"..."}
+3) {"kind":"set_volume","command":"volume_up|volume_down|volume_mute","reply_ar":"..."}
+4) {"kind":"toggle_night_mode","enabled":true|false,"reply_ar":"..."}
+5) {"kind":"toggle_awake","enabled":true|false,"reply_ar":"..."}
+6) {"kind":"start_pomodoro","action":"start|pause|reset|skip","focus_minutes":25,"break_minutes":5,"reply_ar":"..."}
+7) {"kind":"run_deck_macro","preset":"cinema_sleep|night_render|instant_privacy|deep_focus","reply_ar":"..."}
+8) {"kind":"kill_aliased_process","alias":"proc_1","summary_ar":"..."}
+9) {"kind":"reply_only","message_ar":"Egyptian Arabic answer"}"#;
+
+        let telemetry_context = json!({
+            "cpu_percent": snap.cpu_percent,
+            "ram_percent": snap.ram_percent,
+            "ram_used_gb": snap.ram_used_gb,
+            "ram_total_gb": snap.ram_total_gb,
+            "uptime_seconds": snap.uptime_seconds,
+            "idle_seconds": snap.idle_seconds,
+            "battery_percent": snap.battery_percent,
+            "on_ac": snap.on_ac,
+            "active_timer": power_status.timer.base.active,
+            "timer_action": power_status.timer.base.action,
+            "timer_remaining_seconds": power_status.timer.remaining_seconds,
+            "awake_mode": power_status.awake_mode,
+            "aliased_processes": aliased_processes
+        });
+
+        let user_msg = format!(
+            "Telemetry (anonymized): {}\nUser request: {}",
+            telemetry_context, scrubbed_prompt
+        );
+
+        let body = json!({
+            "model": model,
+            "temperature": 0.1,
+            "messages": [
+                { "role": "system", "content": system_prompt },
+                { "role": "user", "content": user_msg }
+            ]
+        });
+
+        let resp = self
+            .http_client
+            .post(&endpoint)
+            .bearer_auth(api_key)
+            .json(&body)
+            .send()
+            .await
+            .map_err(|e| format!("BYOK request failed: {e}"))?;
+
+        if !resp.status().is_success() {
+            return Err(format!("BYOK HTTP status {}", resp.status()));
+        }
+
+        let parsed: LlmChatResponse = resp
+            .json()
+            .await
+            .map_err(|e| format!("BYOK JSON decode failed: {e}"))?;
+        let raw_content = parsed
+            .choices
+            .into_iter()
+            .next()
+            .and_then(|c| c.message.content)
+            .ok_or_else(|| "Empty LLM response".to_string())?;
+
+        let stripped = strip_markdown_fences(&raw_content);
+        let payload: LlmParsedPayload = serde_json::from_str(&stripped)
+            .map_err(|e| format!("LLM command JSON parse failed: {e}"))?;
+
+        Ok((payload.command, payload.summary_ar, payload.reply_ar))
+    }
+
+    /// Generates an ASCII-safe 3-line English diagnostic summary (zero PII/paths/PIDs)
+    /// for `GET /api/v1/reports/pdf?ai=1`.
+    pub async fn summarize_for_pdf_report(
+        &self,
+        status: &PowerStatus,
+        telemetry: &TelemetrySnapshot,
+    ) -> Option<String> {
+        let deterministic = format!(
+            "CPU load is {}% (avg {}%, peak {}%) and RAM usage is {}% ({:.1}/{:.1} GB). \
+System uptime is {}h {}m with {}s user idle time. \
+Power scheduler is {} and awake mode is {}.",
+            telemetry.cpu_percent,
+            telemetry.stats.cpu_avg,
+            telemetry.stats.cpu_peak,
+            telemetry.ram_percent,
+            telemetry.ram_used_gb,
+            telemetry.ram_total_gb,
+            telemetry.uptime_seconds / 3600,
+            (telemetry.uptime_seconds % 3600) / 60,
+            telemetry.idle_seconds,
+            if status.timer.base.active {
+                "active"
+            } else {
+                "idle"
+            },
+            if status.awake_mode { "on" } else { "off" }
+        );
+
+        let offline_only = self.offline_only.load(Ordering::SeqCst);
+        if offline_only || !self.security.policy().ai_brain.enabled {
+            return Some(deterministic);
+        }
+
+        let api_key = std::env::var("JISR_AI_API_KEY")
+            .ok()
+            .map(|s| s.trim().to_string())
+            .unwrap_or_default();
+
+        if api_key.is_empty() {
+            return Some(deterministic);
+        }
+
+        let endpoint = std::env::var("JISR_AI_ENDPOINT")
+            .ok()
+            .map(|s| s.trim().to_string())
+            .filter(|s| !s.is_empty())
+            .unwrap_or_else(|| "https://api.openai.com/v1/chat/completions".to_string());
+        let model = std::env::var("JISR_AI_MODEL")
+            .ok()
+            .map(|s| s.trim().to_string())
+            .filter(|s| !s.is_empty())
+            .unwrap_or_else(|| "gpt-4o-mini".to_string());
+
+        let aliased: Vec<OutboundProcessView> = telemetry
+            .top_processes
+            .iter()
+            .take(4)
+            .enumerate()
+            .map(|(i, p)| OutboundProcessView {
+                alias: format!("proc_{}", i + 1),
+                cpu_percent: p.cpu_percent,
+                memory_mb: p.memory_mb,
+            })
+            .collect();
+
+        let anon_stats = json!({
+            "cpu_percent": telemetry.cpu_percent,
+            "cpu_avg": telemetry.stats.cpu_avg,
+            "cpu_peak": telemetry.stats.cpu_peak,
+            "ram_percent": telemetry.ram_percent,
+            "ram_used_gb": telemetry.ram_used_gb,
+            "ram_total_gb": telemetry.ram_total_gb,
+            "uptime_seconds": telemetry.uptime_seconds,
+            "idle_seconds": telemetry.idle_seconds,
+            "timer_active": status.timer.base.active,
+            "awake_mode": status.awake_mode,
+            "top_aliased_processes": aliased
+        });
+
+        let body = json!({
+            "model": model,
+            "temperature": 0.2,
+            "messages": [
+                {
+                    "role": "system",
+                    "content": "Summarize these anonymized PC health metrics in exactly 3 short plain-ASCII English sentences. No markdown, no PII, no paths, no PIDs."
+                },
+                {
+                    "role": "user",
+                    "content": anon_stats.to_string()
+                }
+            ]
+        });
+
+        let Ok(resp) = self
+            .http_client
+            .post(&endpoint)
+            .bearer_auth(&api_key)
+            .json(&body)
+            .send()
+            .await
+        else {
+            return Some(deterministic);
+        };
+
+        if !resp.status().is_success() {
+            return Some(deterministic);
+        }
+
+        let Ok(parsed) = resp.json::<LlmChatResponse>().await else {
+            return Some(deterministic);
+        };
+
+        let Some(raw) = parsed
+            .choices
+            .into_iter()
+            .next()
+            .and_then(|c| c.message.content)
+        else {
+            return Some(deterministic);
+        };
+
+        let scrubbed = scrub_text(&raw);
+        let ascii_only: String = scrubbed
+            .chars()
+            .map(|c| {
+                if c.is_ascii() && !c.is_control() {
+                    c
+                } else {
+                    ' '
+                }
+            })
+            .collect::<String>()
+            .split_whitespace()
+            .collect::<Vec<_>>()
+            .join(" ");
+
+        if ascii_only.is_empty() {
+            Some(deterministic)
+        } else {
+            Some(ascii_only)
+        }
+    }
+}
+
+fn strip_markdown_fences(raw: &str) -> String {
+    let trimmed = raw.trim();
+    let without_fence = if trimmed.starts_with("```") {
+        let mut lines: Vec<&str> = trimmed.lines().collect();
+        if !lines.is_empty() && lines[0].trim_start().starts_with("```") {
+            lines.remove(0);
+        }
+        if !lines.is_empty() && lines[lines.len() - 1].trim() == "```" {
+            lines.pop();
+        }
+        lines.join("\n")
+    } else {
+        trimmed.to_string()
+    };
+
+    let candidate = without_fence.trim();
+    if let (Some(start), Some(end)) = (candidate.find('{'), candidate.rfind('}')) {
+        if start <= end {
+            return candidate[start..=end].to_string();
+        }
+    }
+    candidate.to_string()
+}
+
+fn offline_fallback_parse(
+    prompt: &str,
+    snap: &TelemetrySnapshot,
+    power_status: &PowerStatus,
+    aliased: &[OutboundProcessView],
+) -> SafeCommand {
+    let lower = prompt.to_ascii_lowercase();
+
+    // 1. Abort active timer
+    if lower.contains("abort")
+        || lower.contains("cancel")
+        || prompt.contains("الغاء")
+        || prompt.contains("إلغاء")
+        || prompt.contains("الغي")
+        || prompt.contains("الغِ")
+        || prompt.contains("وقف الإغلاق")
+        || prompt.contains("وقف الاغلاق")
+    {
+        return SafeCommand::AbortPower;
+    }
+
+    // 2. Kill aliased process (`proc_N`)
+    if lower.contains("kill")
+        || lower.contains("terminate")
+        || lower.contains("stop proc_")
+        || prompt.contains("اقفل proc")
+        || prompt.contains("انهي proc")
+        || prompt.contains("أنهي proc")
+        || prompt.contains("اقتل proc")
+        || prompt.contains("وقف proc")
+    {
+        if let Some(alias) = extract_proc_alias(&lower) {
+            return SafeCommand::KillAliasedProcess { alias };
+        }
+    }
+
+    // 3. Deck macros
+    if lower.contains("cinema") || prompt.contains("سينمائي") {
+        return SafeCommand::RunDeckMacro {
+            preset: "cinema_sleep".to_string(),
+        };
+    }
+    if lower.contains("render") || prompt.contains("رندر") {
+        return SafeCommand::RunDeckMacro {
+            preset: "night_render".to_string(),
+        };
+    }
+    if lower.contains("privacy") || prompt.contains("خصوصية") {
+        return SafeCommand::RunDeckMacro {
+            preset: "instant_privacy".to_string(),
+        };
+    }
+    if lower.contains("deep focus") || prompt.contains("تركيز عميق") {
+        return SafeCommand::RunDeckMacro {
+            preset: "deep_focus".to_string(),
+        };
+    }
+
+    // 4. Volume controls
+    if lower.contains("mute") || prompt.contains("كتم") || prompt.contains("اكتم") {
+        return SafeCommand::SetVolume {
+            command: "volume_mute".to_string(),
+        };
+    }
+    if lower.contains("volume up")
+        || lower.contains("louder")
+        || prompt.contains("علي الصوت")
+        || prompt.contains("ارفع الصوت")
+        || prompt.contains("زود الصوت")
+    {
+        return SafeCommand::SetVolume {
+            command: "volume_up".to_string(),
+        };
+    }
+    if lower.contains("volume down")
+        || lower.contains("quieter")
+        || prompt.contains("وطي الصوت")
+        || prompt.contains("اخفض الصوت")
+        || prompt.contains("قلل الصوت")
+    {
+        return SafeCommand::SetVolume {
+            command: "volume_down".to_string(),
+        };
+    }
+
+    // 5. Night mode / screen off
+    if lower.contains("night")
+        || prompt.contains("ليلي")
+        || prompt.contains("الوضع الليل")
+        || prompt.contains("اطفي الشاشة")
+        || prompt.contains("إطفاء الشاشة")
+    {
+        let disable = lower.contains("off")
+            || lower.contains("disable")
+            || prompt.contains("ايقاف")
+            || prompt.contains("إيقاف")
+            || prompt.contains("افتح")
+            || prompt.contains("شغل الشاشة");
+        return SafeCommand::ToggleNightMode { enabled: !disable };
+    }
+
+    // 6. Awake mode
+    if lower.contains("awake")
+        || prompt.contains("اليقظة")
+        || prompt.contains("صاحي")
+        || prompt.contains("منع السكون")
+    {
+        let disable = lower.contains("off")
+            || lower.contains("disable")
+            || prompt.contains("ايقاف")
+            || prompt.contains("إيقاف")
+            || prompt.contains("وقف");
+        return SafeCommand::ToggleAwake { enabled: !disable };
+    }
+
+    // 7. Pomodoro
+    if lower.contains("pomodoro")
+        || lower.contains("focus")
+        || prompt.contains("بومودورو")
+        || prompt.contains("تركيز")
+    {
+        let action = if lower.contains("pause") || prompt.contains("ايقاف مؤقت") || prompt.contains("وقف") {
+            "pause"
+        } else if lower.contains("reset") || prompt.contains("اعادة") || prompt.contains("إعادة") {
+            "reset"
+        } else if lower.contains("skip") || prompt.contains("تخطي") {
+            "skip"
+        } else {
+            "start"
+        };
+        let mins = extract_first_number(&lower).map(|n| n.clamp(5, 90) as u32);
+        return SafeCommand::StartPomodoro {
+            action: action.to_string(),
+            focus_minutes: mins,
+            break_minutes: None,
+        };
+    }
+
+    // 8. Power scheduling (shutdown / restart / sleep / hibernate / lock)
+    let power_action = if lower.contains("restart")
+        || lower.contains("reboot")
+        || prompt.contains("ريستارت")
+        || prompt.contains("اعادة تشغيل")
+        || prompt.contains("إعادة تشغيل")
+    {
+        Some("restart")
+    } else if lower.contains("hibernate") || prompt.contains("اسبات") || prompt.contains("إسبات") {
+        Some("hibernate")
+    } else if lower.contains("sleep") || prompt.contains("سكون") || prompt.contains("نام") {
+        Some("sleep")
+    } else if lower.contains("lock") || prompt.contains("قفل الشاشة") || prompt.contains("اقفل الشاشة") {
+        Some("lock")
+    } else if lower.contains("shutdown")
+        || lower.contains("power off")
+        || prompt.contains("اطفي")
+        || prompt.contains("إيقاف التشغيل")
+        || prompt.contains("ايقاف التشغيل")
+        || prompt.contains("اقفل الجهاز")
+        || prompt.contains("قفل الجهاز")
+    {
+        Some("shutdown")
+    } else {
+        None
+    };
+
+    if let Some(act) = power_action {
+        let secs = parse_duration_seconds(&lower, prompt, act);
+        return SafeCommand::ScheduleShutdown {
+            action: act.to_string(),
+            seconds: secs,
+            force: false,
+        };
+    }
+
+    // 9. Status / telemetry question
+    if lower.contains("cpu")
+        || lower.contains("ram")
+        || lower.contains("status")
+        || lower.contains("health")
+        || prompt.contains("حالة")
+        || prompt.contains("المعالج")
+        || prompt.contains("الرام")
+        || prompt.contains("الذاكرة")
+        || prompt.contains("تقرير")
+    {
+        let top_proc = aliased
+            .first()
+            .map(|p| format!(" وأعلى عملية {} ({:.1}% معالج)", p.alias, p.cpu_percent))
+            .unwrap_or_default();
+        let timer_note = if power_status.timer.base.active {
+            format!(
+                " يوجد مؤقت نشط ({}) متبقي له {} ثانية.",
+                power_status.timer.action_ar, power_status.timer.remaining_seconds
+            )
+        } else {
+            " لا يوجد مؤقت إغلاق نشط حاليًا.".to_string()
+        };
+        return SafeCommand::ReplyOnly {
+            message_ar: format!(
+                "الوضع المحلي (بدون مفتاح ذكاء اصطناعي): المعالج {}% والذاكرة {}% ({:.1}/{:.1} GB){}.{}",
+                snap.cpu_percent,
+                snap.ram_percent,
+                snap.ram_used_gb,
+                snap.ram_total_gb,
+                top_proc,
+                timer_note
+            ),
+        };
+    }
+
+    SafeCommand::ReplyOnly {
+        message_ar: "أنا شغال حاليًا في الوضع المحلي (بدون اتصال AI خارجي). تقدر تطلب مني: إغلاق أو إعادة تشغيل بعد مدة، إلغاء المؤقت، رفع/خفض/كتم الصوت، الوضع الليلي، وضع اليقظة، بومودورو، أو عرض حالة الجهاز.".to_string(),
+    }
+}
+
+fn extract_proc_alias(lower: &str) -> Option<String> {
+    for idx in 1..=6 {
+        let token = format!("proc_{idx}");
+        if lower.contains(&token) {
+            return Some(token);
+        }
+    }
+    None
+}
+
+fn extract_first_number(lower: &str) -> Option<u64> {
+    let mut digits = String::new();
+    for ch in lower.chars() {
+        if ch.is_ascii_digit() {
+            digits.push(ch);
+        } else if !digits.is_empty() {
+            break;
+        }
+    }
+    if digits.is_empty() {
+        None
+    } else {
+        digits.parse::<u64>().ok()
+    }
+}
+
+fn parse_duration_seconds(lower: &str, original: &str, action: &str) -> u64 {
+    let Some(num) = extract_first_number(lower) else {
+        return match action {
+            "lock" | "sleep" | "hibernate" => 0,
+            _ => 900,
+        };
+    };
+
+    if lower.contains("hour")
+        || lower.contains("hr")
+        || original.contains("ساع")
+    {
+        num.saturating_mul(3600).clamp(0, 86_400)
+    } else if lower.contains("sec")
+        || original.contains("ثان")
+        || original.contains("ثوان")
+    {
+        num.clamp(0, 86_400)
+    } else {
+        num.saturating_mul(60).clamp(0, 86_400)
+    }
+}

@@ -1,0 +1,13 @@
+{
+  "mcpServers": {
+    "jisr": {
+      "command": "C:\\path\\to\\jisr.exe",
+      "args": [
+        "--mcp-stdio"
+      ],
+      "env": {
+        "JISR_CONFIG_DIR": "C:\\path\\to\\config"
+      }
+    }
+  }
+}

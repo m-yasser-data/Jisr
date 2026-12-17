@@ -1,20 +1,45 @@
 [package]
-name = "miqat"
-version = "3.0.0"
+name = "jisr"
+version = "1.0.0"
 edition = "2021"
-description = "MIQAT Pro — Obsidian Power Glass: Production Rust Windows power automation, smart guards, virtual trackpad & Liquid Glass tablet suite"
+description = "Jisr (جِسر) — Zero-Trust PC Command, AudioRelay & Continuity Hub"
 license = "MIT"
 
 [dependencies]
-chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
-qrcode = { version = "0.14", default-features = false }
-rand = "0.8"
+tokio = { version = "1", default-features = false, features = ["rt-multi-thread", "macros", "net", "io-util", "fs", "time", "sync", "signal"] }
+axum = { version = "0.7", default-features = false, features = ["http1", "http2", "json", "ws", "tokio"] }
+hyper = { version = "1", default-features = false, features = ["server", "http1", "http2"] }
+hyper-util = { version = "0.1", default-features = false, features = ["tokio", "server", "server-auto", "http1", "http2", "service"] }
+tower-service = "0.3"
+futures-util = { version = "0.3", default-features = false, features = ["sink", "std"] }
+bytes = "1"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
-tiny_http = "0.12"
+toml = "0.8"
+chrono = { version = "0.4", default-features = false, features = ["clock", "std", "serde"] }
+rand = "0.8"
+sha2 = "0.10"
+subtle = "2.6"
+hex = "0.4"
+qrcode = { version = "0.14", default-features = false }
+rustls = { version = "0.23", default-features = false, features = ["ring", "logging", "std", "tls12"] }
+tokio-rustls = { version = "0.26", default-features = false, features = ["ring", "logging", "tls12"] }
+rcgen = { version = "0.13", default-features = false, features = ["crypto", "ring", "pem"] }
+rustls-pemfile = "2"
+arboard = { version = "3", default-features = false }
+sysinfo = { version = "0.33", default-features = false, features = ["system", "disk", "network"] }
+printpdf = { version = "0.7", default-features = false }
+cpal = "0.15"
+regex = { version = "1", default-features = false, features = ["std", "perf"] }
+reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls-webpki-roots-no-provider"] }
+hmac = "0.12"
 windows-sys = { version = "0.59", features = [
     "Win32_Foundation",
     "Win32_Graphics_Gdi",
+    "Win32_Media_Audio",
+    "Win32_Security",
+    "Win32_Storage_FileSystem",
+    "Win32_System_Com",
     "Win32_System_DataExchange",
     "Win32_System_LibraryLoader",
     "Win32_System_Memory",
@@ -30,6 +55,7 @@ windows-sys = { version = "0.59", features = [
 
 [profile.release]
 opt-level = "s"
-lto = true
+lto = "thin"
 codegen-units = 1
-strip = true
+strip = "symbols"
+panic = "abort"

@@ -1,0 +1,52 @@
+name: Jisr CI
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  build-and-verify:
+    runs-on: windows-latest
+    env:
+      RUSTFLAGS: -D warnings
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: x86_64-pc-windows-msvc
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Scan for banned C/TLS/Opus crates
+        shell: pwsh
+        run: |
+          $matches = Select-String -Path Cargo.toml,Cargo.lock -Pattern "aws-lc-rs|native-tls|openssl-sys|libopus"
+          if ($matches) {
+            $matches | ForEach-Object { Write-Error "$($_.Filename):$($_.LineNumber): $($_.Line)" }
+            exit 1
+          }
+          Write-Host "Banned crate scan passed: 0 matches."
+
+      - name: Syntax-check web JavaScript assets
+        shell: pwsh
+        run: |
+          Get-ChildItem -Path web -Filter *.js | ForEach-Object {
+            Write-Host "Checking $($_.FullName)"
+            node --check $_.FullName
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          }
+
+      - name: Cargo check
+        run: cargo check --target x86_64-pc-windows-msvc
+
+      - name: Cargo test
+        run: cargo test --target x86_64-pc-windows-msvc
+
+      - name: Cargo build release
+        run: cargo build --release --target x86_64-pc-windows-msvc

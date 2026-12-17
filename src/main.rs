@@ -1,36 +1,113 @@
-//! MIQAT Pro — Obsidian Power Glass (Production Rust Desktop, System Tray & Automatic Tablet Suite).
+//! Jisr (جِسر) — Zero-Trust PC Command, AudioRelay & Continuity Hub.
 
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
-mod config;
-mod pdf_report;
-mod power;
-mod qr;
-mod server;
-mod tray;
+use jisr::{
+    ai_brain, api, audio_relay, continuity, deck, files, input, mcp, net_bridge, security,
+    telemetry, tray,
+};
 
-use crate::config::{set_autostart_enabled, AppConfig};
-use crate::pdf_report::find_chromium_binary;
-use crate::power::PowerManager;
-use crate::server::start_local_server;
+use ai_brain::AiOrchestrator;
+use api::{build_router, AppState, TrayRuntimeFlags};
+use audio_relay::AudioRelayHub;
+use continuity::{find_chromium_binary, ContinuityManager};
+use deck::DeckManager;
+use files::FileCageManager;
+use input::InputController;
+use mcp::McpRuntime;
+use net_bridge::NetBridgeManager;
+use security::{
+    load_dotenv_if_present, resolve_config_dir, resolve_data_dir, set_autostart_enabled,
+    SecurityManager, TlsMaterial,
+};
+use telemetry::TelemetryHub;
+use axum::extract::ConnectInfo;
+use axum::Router;
+use hyper::body::Incoming;
+use hyper::service::service_fn;
+use hyper_util::rt::TokioIo;
+use hyper::server::conn::http1;
 use std::fs;
-use std::io::{Read, Write};
-use std::net::{SocketAddr, TcpStream};
+use std::io::{BufReader, Read, Write};
+use std::net::{IpAddr, SocketAddr, TcpStream};
+use std::path::Path;
 use std::process::Command;
-use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, AtomicU16, Ordering};
+use std::sync::{mpsc, Arc};
 use std::time::Duration;
+use tokio::net::TcpListener;
+use tokio::sync::watch;
+use tower_service::Service;
 
-fn probe_running_daemon(port: u16) -> bool {
+fn probe_running_daemon(port: u16, security: &SecurityManager) -> bool {
+    if port == 0 {
+        return false;
+    }
     let addr: SocketAddr = ([127, 0, 0, 1], port).into();
     let Ok(mut stream) = TcpStream::connect_timeout(&addr, Duration::from_millis(600)) else {
         return false;
     };
-    let _ = stream.set_read_timeout(Some(Duration::from_millis(800)));
-    let _ = stream
-        .write_all(b"GET /api/ping HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n");
+    let _ = stream.set_read_timeout(Some(Duration::from_millis(900)));
+    let req = format!(
+        "GET /api/v1/health HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nConnection: close\r\n\r\n"
+    );
+
     let mut resp = String::new();
-    let _ = stream.read_to_string(&mut resp);
-    resp.contains("\"app\":\"miqat\"") || resp.contains("\"app\": \"miqat\"")
+    if security.policy().network.tls_enabled {
+        let cert_path = security.data_dir().join("tls").join("cert.pem");
+        let Ok(cert_bytes) = fs::read(&cert_path) else {
+            return false;
+        };
+        let mut reader = BufReader::new(cert_bytes.as_slice());
+        let Ok(certs) = rustls_pemfile::certs(&mut reader).collect::<Result<Vec<_>, _>>() else {
+            return false;
+        };
+        let mut roots = rustls::RootCertStore::empty();
+        for cert in certs {
+            if roots.add(cert).is_err() {
+                return false;
+            }
+        }
+        let Ok(builder) =
+            rustls::ClientConfig::builder_with_provider(security::ring_crypto_provider())
+                .with_safe_default_protocol_versions()
+        else {
+            return false;
+        };
+        let config = Arc::new(
+            builder
+                .with_root_certificates(roots)
+                .with_no_client_auth(),
+        );
+        let Ok(server_name) = rustls::pki_types::ServerName::try_from("127.0.0.1") else {
+            return false;
+        };
+        let Ok(mut conn) = rustls::ClientConnection::new(config, server_name) else {
+            return false;
+        };
+        let mut tls_stream = rustls::Stream::new(&mut conn, &mut stream);
+        if tls_stream.write_all(req.as_bytes()).is_err() {
+            return false;
+        }
+        let _ = tls_stream.read_to_string(&mut resp);
+    } else {
+        if stream.write_all(req.as_bytes()).is_err() {
+            return false;
+        }
+        let _ = stream.read_to_string(&mut resp);
+    }
+
+    resp.contains("\"app\":\"jisr\"") || resp.contains("\"app\": \"jisr\"")
+}
+
+fn build_console_url(port: u16, tls_enabled: bool, pair_mode: bool, cap_token: &str) -> String {
+    let scheme = if tls_enabled { "https" } else { "http" };
+    let query = if pair_mode { "?view=pair" } else { "" };
+    if cap_token.trim().is_empty() {
+        format!("{scheme}://127.0.0.1:{port}/{query}")
+    } else {
+        format!("{scheme}://127.0.0.1:{port}/{query}#console={}", cap_token.trim())
+    }
 }
 
 fn launch_app_window(url: &str) {
@@ -39,7 +116,7 @@ fn launch_app_window(url: &str) {
         return;
     };
 
-    let profile_dir = std::env::temp_dir().join(format!("miqat_ui_{}", std::process::id()));
+    let profile_dir = std::env::temp_dir().join(format!("jisr_ui_{}", std::process::id()));
     let _ = fs::create_dir_all(&profile_dir);
     let mut child = match Command::new(browser)
         .args([
@@ -58,19 +135,77 @@ fn launch_app_window(url: &str) {
     let _ = fs::remove_dir_all(&profile_dir);
 }
 
+async fn serve_listener(
+    listener: TcpListener,
+    router: Router,
+    tls: Option<Arc<TlsMaterial>>,
+    mut stop_rx: watch::Receiver<bool>,
+) {
+    if let Some(tls_mat) = tls {
+        loop {
+            tokio::select! {
+                _ = stop_rx.changed() => {
+                    if *stop_rx.borrow() {
+                        break;
+                    }
+                }
+                accept_res = listener.accept() => {
+                    let Ok((stream, peer_addr)) = accept_res else {
+                        break;
+                    };
+                    let acceptor = tls_mat.acceptor.clone();
+                    let svc_router = router.clone();
+                    tokio::spawn(async move {
+                        let Ok(tls_stream) = acceptor.accept(stream).await else {
+                            return;
+                        };
+                        let io = TokioIo::new(tls_stream);
+                        let svc = service_fn(move |mut req: hyper::Request<Incoming>| {
+                            req.extensions_mut().insert(ConnectInfo(peer_addr));
+                            let req = req.map(axum::body::Body::new);
+                            let mut cloned = svc_router.clone();
+                            async move { cloned.call(req).await }
+                        });
+                        let _ = http1::Builder::new()
+                            .serve_connection(io, svc)
+                            .with_upgrades()
+                            .await;
+                    });
+                }
+            }
+        }
+    } else {
+        let make_svc = router.into_make_service_with_connect_info::<SocketAddr>();
+        let _ = axum::serve(listener, make_svc)
+            .with_graceful_shutdown(async move {
+                while !*stop_rx.borrow() {
+                    if stop_rx.changed().await.is_err() {
+                        break;
+                    }
+                }
+            })
+            .await;
+    }
+}
+
 fn main() {
+    security::install_ring_default_provider();
+    load_dotenv_if_present(Path::new(".env"));
+
     let args: Vec<String> = std::env::args().collect();
+    let is_mcp_stdio = args.iter().any(|a| a == "--mcp-stdio");
     let is_daemon = args.iter().any(|a| a == "--daemon" || a == "--headless");
     let no_tray = args.iter().any(|a| a == "--no-tray");
     let enable_autostart = args.iter().any(|a| a == "--enable-autostart");
+    let pair_mode = args.iter().any(|a| a == "--pair");
 
-    let mut local_port: u16 = 0;
+    let mut local_port_override: u16 = 0;
     let mut lan_port_override: Option<u16> = None;
     let mut idx = 1;
     while idx < args.len() {
         match args[idx].as_str() {
             "--port" if idx + 1 < args.len() => {
-                local_port = args[idx + 1].parse().unwrap_or(0);
+                local_port_override = args[idx + 1].parse().unwrap_or(0);
                 idx += 2;
             }
             "--lan-port" if idx + 1 < args.len() => {
@@ -81,316 +216,459 @@ fn main() {
         }
     }
 
+    if is_mcp_stdio {
+        let config_dir = resolve_config_dir();
+        let data_dir = resolve_data_dir();
+        let security = SecurityManager::new(config_dir, data_dir);
+        let continuity = ContinuityManager::new(security.data_dir(), None, None, true);
+        let deck = DeckManager::load(security.config_dir());
+        let input = InputController::new(None);
+        let telemetry = TelemetryHub::new(security.data_dir());
+        let files = FileCageManager::new(Arc::clone(&security));
+        let ai_brain = AiOrchestrator::new(
+            Arc::clone(&security),
+            Arc::clone(&continuity),
+            Arc::clone(&deck),
+            Arc::clone(&input),
+            Arc::clone(&telemetry),
+        );
+        let mcp = McpRuntime::new(
+            Arc::clone(&security),
+            continuity,
+            deck,
+            input,
+            telemetry,
+            files,
+            ai_brain,
+        );
+        mcp::run_stdio(mcp, security);
+        return;
+    }
+
     if enable_autostart {
         set_autostart_enabled(true);
     }
 
-    let cfg = Arc::new(AppConfig::load(None));
-    let target_lan_port = lan_port_override.unwrap_or_else(|| cfg.port());
+    let config_dir = resolve_config_dir();
+    let data_dir = resolve_data_dir();
+    let security = SecurityManager::new(config_dir, data_dir);
 
-    // Single-instance check: if background Rust daemon is already active on target_lan_port, reuse it!
-    if probe_running_daemon(target_lan_port) {
+    let configured_port = if local_port_override > 0 {
+        local_port_override
+    } else if let Some(lp) = lan_port_override {
+        lp
+    } else {
+        security.policy().network.http_port
+    };
+
+    if probe_running_daemon(configured_port, &security) {
         if !is_daemon {
-            launch_app_window(&format!("http://127.0.0.1:{target_lan_port}/"));
+            let cap_path = security.data_dir().join("console.cap");
+            let cap = fs::read_to_string(cap_path).unwrap_or_default();
+            let url = build_console_url(
+                configured_port,
+                security.policy().network.tls_enabled,
+                pair_mode,
+                &cap,
+            );
+            launch_app_window(&url);
         }
         return;
     }
 
-    let pm = PowerManager::new(None, None, None, None, true);
-    let running = match start_local_server(
-        Arc::clone(&pm),
-        Arc::clone(&cfg),
-        local_port,
-        Some(target_lan_port),
-        true,
-    ) {
-        Ok(s) => s,
-        Err(_) => return,
+    let continuity = ContinuityManager::new(security.data_dir(), None, None, true);
+    let deck = DeckManager::load(security.config_dir());
+    let input = InputController::new(None);
+    let telemetry = TelemetryHub::new(security.data_dir());
+
+    let tls_material: Option<Arc<TlsMaterial>> = if security.policy().network.tls_enabled {
+        let lan_v4 = security.active_lan_ip().and_then(|ip| match ip {
+            IpAddr::V4(v4) => Some(v4),
+            _ => None,
+        });
+        match security.load_or_generate_tls(lan_v4) {
+            Ok(mat) => {
+                let _ = (&mat.cert_path, &mat.fingerprint_sha256);
+                Some(Arc::new(mat))
+            }
+            Err(err) => {
+                security.audit("TLS_INIT_ERROR", None, None, &err);
+                security.flush_audit_log();
+                return;
+            }
+        }
+    } else {
+        None
     };
 
-    let open_port = running
-        .ctx
-        .lan_port()
-        .unwrap_or_else(|| running.local_port());
+    // Write local console capability in ALL daemon & interactive modes before starting listeners
+    security.write_console_capability();
+
+    let tray_flags = Arc::new(TrayRuntimeFlags {
+        net_bridge_enabled: AtomicBool::new(security.policy().net_bridge.enabled_on_startup),
+        audio_relay_enabled: AtomicBool::new(false),
+        http_port: AtomicU16::new(configured_port),
+        lan_port: AtomicU16::new(security.policy().net_bridge.proxy_port),
+    });
+
+    let audio = AudioRelayHub::new(Arc::clone(&security), Arc::clone(&tray_flags));
+    let files = FileCageManager::new(Arc::clone(&security));
+    let net_bridge = NetBridgeManager::new(Arc::clone(&security), Arc::clone(&tray_flags));
+    let ai_brain = AiOrchestrator::new(
+        Arc::clone(&security),
+        Arc::clone(&continuity),
+        Arc::clone(&deck),
+        Arc::clone(&input),
+        Arc::clone(&telemetry),
+    );
+    let mcp = McpRuntime::new(
+        Arc::clone(&security),
+        Arc::clone(&continuity),
+        Arc::clone(&deck),
+        Arc::clone(&input),
+        Arc::clone(&telemetry),
+        Arc::clone(&files),
+        Arc::clone(&ai_brain),
+    );
+
+    let (shutdown_tx, shutdown_rx) = watch::channel(false);
+
+    let state = AppState {
+        security: Arc::clone(&security),
+        continuity: Arc::clone(&continuity),
+        deck: Arc::clone(&deck),
+        input: Arc::clone(&input),
+        telemetry: Arc::clone(&telemetry),
+        audio: Arc::clone(&audio),
+        files: Arc::clone(&files),
+        net_bridge: Arc::clone(&net_bridge),
+        ai_brain: Arc::clone(&ai_brain),
+        mcp: Arc::clone(&mcp),
+        tray_flags: Arc::clone(&tray_flags),
+        shutdown_tx: shutdown_tx.clone(),
+    };
+
+    let (ready_tx, ready_rx) = mpsc::sync_channel::<Result<u16, String>>(1);
+    let tokio_state = state.clone();
+    let tls_for_thread = tls_material.clone();
+    let mut tokio_shutdown_rx = shutdown_rx.clone();
+
+    let runtime_handle = std::thread::spawn(move || {
+        let rt = match tokio::runtime::Builder::new_multi_thread()
+            .enable_all()
+            .build()
+        {
+            Ok(rt) => rt,
+            Err(e) => {
+                let _ = ready_tx.send(Err(format!("Tokio runtime build failed: {e}")));
+                return;
+            }
+        };
+
+        rt.block_on(async move {
+            let bind_addr: SocketAddr = ([127, 0, 0, 1], configured_port).into();
+            let listener = match TcpListener::bind(bind_addr).await {
+                Ok(l) => l,
+                Err(_) => match TcpListener::bind(SocketAddr::from(([127, 0, 0, 1], 0))).await {
+                    Ok(l) => l,
+                    Err(e) => {
+                        let _ = ready_tx.send(Err(format!("Loopback bind failed: {e}")));
+                        return;
+                    }
+                },
+            };
+
+            let actual_port = listener
+                .local_addr()
+                .map(|a| a.port())
+                .unwrap_or(configured_port);
+            tokio_state
+                .tray_flags
+                .http_port
+                .store(actual_port, Ordering::SeqCst);
+            let _ = ready_tx.send(Ok(actual_port));
+
+            let router = build_router(tokio_state.clone());
+
+            // Primary Loopback Listener
+            let primary_task = tokio::spawn(serve_listener(
+                listener,
+                router.clone(),
+                tls_for_thread.clone(),
+                tokio_shutdown_rx.clone(),
+            ));
+
+            // Reactive LAN Listener Manager (toggles dynamically via lan_control_tx & Panic Lock)
+            let lan_state = tokio_state.clone();
+            let lan_router = router.clone();
+            let lan_tls = tls_for_thread.clone();
+            let mut lan_shutdown_rx = tokio_shutdown_rx.clone();
+            let lan_manager_task = tokio::spawn(async move {
+                let mut lan_rx = lan_state.security.subscribe_lan_control();
+                let mut active_stop_tx: Option<watch::Sender<bool>> = None;
+                let mut active_task: Option<tokio::task::JoinHandle<()>> = None;
+
+                loop {
+                    let want_lan = *lan_rx.borrow() && !*lan_shutdown_rx.borrow();
+                    if want_lan && active_task.is_none() {
+                        if let Some(ip) = lan_state.security.active_lan_ip() {
+                            let port = lan_state.tray_flags.http_port.load(Ordering::SeqCst);
+                            let addr = SocketAddr::new(ip, port);
+                            match TcpListener::bind(addr).await {
+                                Ok(l) => {
+                                    let (stop_tx, stop_rx) = watch::channel(false);
+                                    let task = tokio::spawn(serve_listener(
+                                        l,
+                                        lan_router.clone(),
+                                        lan_tls.clone(),
+                                        stop_rx,
+                                    ));
+                                    active_stop_tx = Some(stop_tx);
+                                    active_task = Some(task);
+                                }
+                                Err(e) => {
+                                    lan_state.security.audit(
+                                        "LAN_BIND_FAILED",
+                                        None,
+                                        None,
+                                        &format!("addr={addr} err={e}"),
+                                    );
+                                    let _ = lan_state.security.set_lan_active(false, "bind_failed");
+                                }
+                            }
+                        }
+                    } else if !want_lan && active_task.is_some() {
+                        if let Some(tx) = active_stop_tx.take() {
+                            let _ = tx.send(true);
+                        }
+                        if let Some(t) = active_task.take() {
+                            let _ = t.await;
+                        }
+                    }
+
+                    if *lan_shutdown_rx.borrow() {
+                        break;
+                    }
+
+                    tokio::select! {
+                        res = lan_rx.changed() => {
+                            if res.is_err() {
+                                break;
+                            }
+                        }
+                        res = lan_shutdown_rx.changed() => {
+                            if res.is_err() || *lan_shutdown_rx.borrow() {
+                                break;
+                            }
+                        }
+                    }
+                }
+
+                if let Some(tx) = active_stop_tx.take() {
+                    let _ = tx.send(true);
+                }
+                if let Some(t) = active_task.take() {
+                    let _ = t.await;
+                }
+            });
+
+            // 1s Telemetry Broadcast (zero-idle short-circuit) & Pomodoro Tick
+            let tel_state = tokio_state.clone();
+            let mut tel_shutdown = tokio_shutdown_rx.clone();
+            let telemetry_task = tokio::spawn(async move {
+                let mut ticker = tokio::time::interval(Duration::from_secs(1));
+                loop {
+                    tokio::select! {
+                        _ = tel_shutdown.changed() => {
+                            if *tel_shutdown.borrow() {
+                                break;
+                            }
+                        }
+                        _ = ticker.tick() => {
+                            tel_state.telemetry.tick_pomodoro();
+                            if tel_state.telemetry.ws_receiver_count() == 0
+                                && !tel_state.continuity.has_active_cpu_guard()
+                            {
+                                continue;
+                            }
+                            if tel_state.telemetry.ws_receiver_count() > 0 {
+                                let lan_ip = tel_state
+                                    .security
+                                    .active_lan_ip()
+                                    .map(|ip| ip.to_string())
+                                    .unwrap_or_else(|| "127.0.0.1".to_string());
+                                tel_state.telemetry.broadcast_tick(lan_ip);
+                            }
+                        }
+                    }
+                }
+            });
+
+            // 2s Continuity Smart-Guard Tick
+            let cont_state = tokio_state.clone();
+            let mut cont_shutdown = tokio_shutdown_rx.clone();
+            let continuity_task = tokio::spawn(async move {
+                let mut ticker = tokio::time::interval(Duration::from_secs(2));
+                loop {
+                    tokio::select! {
+                        _ = cont_shutdown.changed() => {
+                            if *cont_shutdown.borrow() {
+                                break;
+                            }
+                        }
+                        _ = ticker.tick() => {
+                            if !cont_state.continuity.has_active_smart_guard() {
+                                continue;
+                            }
+                            let cpu = if cont_state.telemetry.ws_receiver_count() > 0 {
+                                cont_state.telemetry.latest_cpu_percent()
+                            } else {
+                                cont_state.telemetry.sample_cpu_only()
+                            };
+                            cont_state.continuity.background_tick(2, cpu);
+                        }
+                    }
+                }
+            });
+
+            // 10s Buffered Security Audit Flusher
+            let aud_state = tokio_state.clone();
+            let mut aud_shutdown = tokio_shutdown_rx.clone();
+            let flush_secs = aud_state
+                .security
+                .policy()
+                .audit
+                .flush_interval_secs
+                .max(1);
+            let audit_task = tokio::spawn(async move {
+                let mut ticker = tokio::time::interval(Duration::from_secs(flush_secs));
+                loop {
+                    tokio::select! {
+                        _ = aud_shutdown.changed() => {
+                            if *aud_shutdown.borrow() {
+                                break;
+                            }
+                        }
+                        _ = ticker.tick() => {
+                            aud_state.security.flush_audit_log();
+                        }
+                    }
+                }
+            });
+
+            // Net-Bridge Proxy Listener Manager (loopback/LAN, disabled on startup)
+            let net_bridge_task = tokio::spawn(
+                Arc::clone(&tokio_state.net_bridge)
+                    .run_listener_manager(tokio_shutdown_rx.clone()),
+            );
+
+            // AudioRelay & AI Panic Lock Watcher (immediately drops capture, restores volume, and purges confirm_nonces)
+            let audio_panic_hub = Arc::clone(&tokio_state.audio);
+            let ai_panic_brain = Arc::clone(&tokio_state.ai_brain);
+            let mut audio_panic_rx = tokio_state.security.subscribe_panic();
+            let mut audio_panic_shutdown = tokio_shutdown_rx.clone();
+            let audio_panic_task = tokio::spawn(async move {
+                loop {
+                    tokio::select! {
+                        _ = audio_panic_shutdown.changed() => {
+                            if *audio_panic_shutdown.borrow() {
+                                break;
+                            }
+                        }
+                        res = audio_panic_rx.recv() => {
+                            match res {
+                                Ok(()) | Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => {
+                                    audio_panic_hub.handle_panic_lock();
+                                    ai_panic_brain.clear_pending_nonces();
+                                }
+                                Err(tokio::sync::broadcast::error::RecvError::Closed) => break,
+                            }
+                        }
+                    }
+                }
+            });
+
+            // 2s Conditional /ws/files Folder Poller (zero-idle when ws_receiver_count() == 0)
+            let files_poll_state = Arc::clone(&tokio_state.files);
+            let mut files_poll_shutdown = tokio_shutdown_rx.clone();
+            let files_poll_task = tokio::spawn(async move {
+                let mut ticker = tokio::time::interval(Duration::from_secs(2));
+                loop {
+                    tokio::select! {
+                        _ = files_poll_shutdown.changed() => {
+                            if *files_poll_shutdown.borrow() {
+                                break;
+                            }
+                        }
+                        _ = ticker.tick() => {
+                            if files_poll_state.ws_receiver_count() > 0 {
+                                files_poll_state.poll_and_broadcast_if_changed();
+                            }
+                        }
+                    }
+                }
+            });
+
+            // Ctrl+C signal listener for headless/no-tray shutdown
+            let sig_shutdown_tx = tokio_state.shutdown_tx.clone();
+            tokio::spawn(async move {
+                if tokio::signal::ctrl_c().await.is_ok() {
+                    let _ = sig_shutdown_tx.send(true);
+                }
+            });
+
+            while !*tokio_shutdown_rx.borrow() {
+                if tokio_shutdown_rx.changed().await.is_err() {
+                    break;
+                }
+            }
+
+            let _ = tokio::join!(
+                primary_task,
+                lan_manager_task,
+                telemetry_task,
+                continuity_task,
+                audit_task,
+                net_bridge_task,
+                audio_panic_task,
+                files_poll_task
+            );
+        });
+    });
+
+    let open_port = match ready_rx.recv() {
+        Ok(Ok(p)) => p,
+        Ok(Err(_)) | Err(_) => {
+            security.remove_console_capability();
+            security.flush_audit_log();
+            let _ = shutdown_tx.send(true);
+            let _ = runtime_handle.join();
+            return;
+        }
+    };
 
     if is_daemon {
         if no_tray {
-            loop {
-                std::thread::sleep(Duration::from_secs(60));
+            let rx = shutdown_rx.clone();
+            while !*rx.borrow() {
+                std::thread::sleep(Duration::from_millis(250));
             }
         } else {
-            tray::run_tray_loop(pm, open_port);
+            tray::run_tray_loop(Arc::new(state));
         }
     } else {
-        launch_app_window(&format!("http://127.0.0.1:{open_port}/"));
-        running.shutdown();
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::pdf_report::{build_report_html, render_report_pdf};
-    use crate::power::{
-        build_command_preview, compute_seconds_until_clock, validate_safe_http_url, CommandRunner,
-        RemoteExecutor, SoftExecutor, Telemetry,
-    };
-    use crate::qr::render_qr_svg;
-    use chrono::NaiveDate;
-    use std::io::{Read, Write};
-    use std::net::TcpStream;
-    use std::sync::Mutex;
-
-    struct MockRunner {
-        calls: Mutex<Vec<(String, Vec<String>)>>,
-        fail_first_1190: bool,
-        attempts: Mutex<u32>,
-    }
-
-    impl CommandRunner for MockRunner {
-        fn run(&self, program: &str, args: &[String]) -> (i32, String) {
-            self.calls
-                .lock()
-                .unwrap()
-                .push((program.to_string(), args.to_vec()));
-            if self.fail_first_1190
-                && program == "shutdown"
-                && args.first().map(|s| s.as_str()) == Some("/s")
-            {
-                let mut a = self.attempts.lock().unwrap();
-                *a += 1;
-                if *a == 1 {
-                    return (
-                        1190,
-                        "A system shutdown has already been scheduled.".to_string(),
-                    );
-                }
-            }
-            (0, String::new())
-        }
-    }
-
-    struct NoopSoft;
-    impl SoftExecutor for NoopSoft {
-        fn execute(&self, _action: &str) {}
-    }
-
-    struct MockRemote {
-        events: Mutex<Vec<String>>,
-    }
-    impl RemoteExecutor for MockRemote {
-        fn execute(&self, command: &str) {
-            self.events.lock().unwrap().push(command.to_string());
-        }
-        fn move_cursor(&self, dx: i32, dy: i32) {
-            self.events
-                .lock()
-                .unwrap()
-                .push(format!("move:{dx},{dy}"));
-        }
-        fn mouse_click(&self, button: &str) {
-            self.events
-                .lock()
-                .unwrap()
-                .push(format!("click:{button}"));
-        }
-        fn type_text(&self, text: &str) {
-            self.events.lock().unwrap().push(format!("type:{text}"));
-        }
-    }
-
-    fn http_exchange(port: u16, raw_req: &str) -> String {
-        let mut stream = TcpStream::connect(("127.0.0.1", port)).unwrap();
-        stream.write_all(raw_req.as_bytes()).unwrap();
-        let mut buf = Vec::new();
-        let res = stream.read_to_end(&mut buf);
-        if let Err(e) = res {
-            eprintln!("http_exchange read_to_end err: {e}");
-        }
-        String::from_utf8_lossy(&buf).into_owned()
-    }
-
-    #[test]
-    fn test_command_preview_clock_and_url_security() {
-        assert_eq!(
-            build_command_preview("shutdown", 900, true, "Nightly").unwrap(),
-            "shutdown /s /t 900 /f /c \"Nightly\""
+        let url = build_console_url(
+            open_port,
+            security.policy().network.tls_enabled,
+            pair_mode,
+            security.local_console_token(),
         );
-        let now = NaiveDate::from_ymd_opt(2026, 12, 16)
-            .unwrap()
-            .and_hms_opt(5, 20, 0)
-            .unwrap();
-        assert_eq!(compute_seconds_until_clock("05:35", now).unwrap(), 900);
-        assert_eq!(compute_seconds_until_clock("05:10", now).unwrap(), 85_800);
-
-        // Security allowlist validation (allows multi-param &t=60, blocks schemes & injection)
-        assert!(validate_safe_http_url("https://www.youtube.com/watch?v=abc&t=60").is_ok());
-        assert!(validate_safe_http_url("file:///C:/Windows/System32/cmd.exe").is_err());
-        assert!(validate_safe_http_url("javascript:alert(1)").is_err());
-        assert!(validate_safe_http_url("https://example.com && calc.exe").is_err());
+        launch_app_window(&url);
     }
 
-    #[test]
-    fn test_qr_svg_generation() {
-        let svg = render_qr_svg("http://192.168.1.2:8765/?pair=274765").unwrap();
-        assert!(svg.starts_with("<svg"));
-        assert!(svg.contains("#1C1917"));
-        assert!(svg.contains("#FAF8F5"));
-    }
-
-    #[test]
-    fn test_1190_adjust_smart_guards_awake_and_trackpad() {
-        let tmp = std::env::temp_dir().join(format!("miqat_v3_t1_{}", std::process::id()));
-        let _ = fs::create_dir_all(&tmp);
-        let runner = Arc::new(MockRunner {
-            calls: Mutex::new(Vec::new()),
-            fail_first_1190: true,
-            attempts: Mutex::new(0),
-        });
-        let remote = Arc::new(MockRemote {
-            events: Mutex::new(Vec::new()),
-        });
-        let pm = PowerManager::new(
-            Some(tmp.join("state.json")),
-            Some(runner.clone()),
-            Some(Arc::new(NoopSoft)),
-            Some(remote.clone()),
-            false,
-        );
-
-        let st = pm.schedule("shutdown", 900, false, "Test", true).unwrap();
-        assert!(st.timer.base.active);
-        assert_eq!(runner.calls.lock().unwrap().len(), 3);
-
-        // Dynamic timer adjustment (+300s) and extreme i64::MAX overflow guard
-        let adj = pm.adjust_active_timer(300).unwrap();
-        assert!(adj.timer.remaining_seconds >= 1190);
-        let max_adj = pm.adjust_active_timer(i64::MAX).unwrap();
-        assert!(max_adj.timer.remaining_seconds > 30_000_000);
-
-        // Smart CPU quiet guard & Awake toggle
-        let sg = pm
-            .schedule_smart_guard("cpu_quiet", "shutdown", 12, 180, false)
-            .unwrap();
-        assert!(sg.smart_guard.active);
-        assert_eq!(sg.smart_guard.threshold_percent, 12);
-
-        assert!(pm.set_awake_mode(true));
-        assert!(pm.is_awake_mode());
-
-        // Trackpad & Unicode text typing
-        pm.handle_input_control("move", &serde_json::json!({"dx": 15, "dy": -10}))
-            .unwrap();
-        pm.handle_input_control("click", &serde_json::json!({"button": "right"}))
-            .unwrap();
-        pm.handle_input_control("type", &serde_json::json!({"text": "ميقات"}))
-            .unwrap();
-        pm.trigger_remote_command("screen_off").unwrap();
-
-        let evs = remote.events.lock().unwrap().clone();
-        assert_eq!(
-            evs,
-            vec!["move:15,-10", "click:right", "type:ميقات", "screen_off"]
-        );
-
-        let ab = pm.abort().unwrap();
-        assert!(!ab.timer.base.active);
-        assert!(!ab.smart_guard.active);
-        let _ = fs::remove_dir_all(&tmp);
-    }
-
-    #[test]
-    fn test_hardened_server_csrf_headers_tokens_and_pdf() {
-        let tmp = std::env::temp_dir().join(format!("miqat_v3_t2_{}", std::process::id()));
-        let _ = fs::create_dir_all(&tmp);
-        let cfg_path = tmp.join("config.json");
-        let cfg = Arc::new(AppConfig::load(Some(cfg_path.clone())));
-        let runner = Arc::new(MockRunner {
-            calls: Mutex::new(Vec::new()),
-            fail_first_1190: false,
-            attempts: Mutex::new(0),
-        });
-        let remote = Arc::new(MockRemote {
-            events: Mutex::new(Vec::new()),
-        });
-        let pm = PowerManager::new(
-            Some(tmp.join("state.json")),
-            Some(runner),
-            Some(Arc::new(NoopSoft)),
-            Some(remote),
-            false,
-        );
-
-        let running = start_local_server(pm.clone(), cfg.clone(), 0, Some(0), true).unwrap();
-        let port = running.local_port();
-
-        // 1. Security headers check on GET /
-        let home = http_exchange(
-            port,
-            "GET / HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n",
-        );
-        assert!(home.contains("200 OK"), "Unexpected home response: {home}");
-        assert!(home.contains("X-Content-Type-Options: nosniff"));
-        assert!(home.contains("X-Frame-Options: DENY"));
-
-        // 1b. DNS Rebinding guard blocks spoofed Host headers
-        let rebind_blocked = http_exchange(
-            port,
-            "GET /api/status HTTP/1.1\r\nHost: evil-rebind.com:8765\r\nConnection: close\r\n\r\n",
-        );
-        assert!(rebind_blocked.contains("403"));
-
-        // 2. CSRF protection blocks POST without X-Miqat-Request: 1
-        let csrf_blocked = http_exchange(
-            port,
-            "POST /api/abort HTTP/1.1\r\nHost: 127.0.0.1\r\nContent-Length: 2\r\nConnection: close\r\n\r\n{}",
-        );
-        assert!(csrf_blocked.contains("403"));
-
-        // 3. Valid POST with X-Miqat-Request: 1 succeeds
-        let csrf_ok = http_exchange(
-            port,
-            "POST /api/abort HTTP/1.1\r\nHost: 127.0.0.1\r\nX-Miqat-Request: 1\r\nContent-Length: 2\r\nConnection: close\r\n\r\n{}",
-        );
-        assert!(csrf_ok.contains("200 OK"));
-
-        // 4. Individual device pairing & revocation by ID
-        let pin = cfg.pin();
-        let (ok, _, tok) = running.ctx.verify_pin("192.168.1.50", &pin, true, "iPad");
-        assert!(ok);
-        let tok_val = tok.unwrap();
-        let devices = cfg.list_trusted_devices();
-        assert_eq!(devices.len(), 1);
-        assert!(cfg.revoke_device_by_id(&devices[0].id));
-        assert!(!running
-            .ctx
-            .is_authorized(false, Some(&format!("miqat_session={tok_val}"))));
-
-        // 5. Obsidian & Copper HTML + headless PDF
-        let status = pm.get_status();
-        let telemetry = Telemetry {
-            hostname: "RUST-PRO".to_string(),
-            lan_ip: "192.168.1.2".to_string(),
-            cpu_percent: 18,
-            ram_percent: 40,
-            ram_used_gb: 6.4,
-            ram_total_gb: 16.0,
-            uptime_seconds: 3600,
-            idle_seconds: 12,
-            battery_percent: None,
-            on_ac: Some(true),
-            cpu_history: vec![12, 18],
-            ram_history: vec![40, 40],
-            now_iso: "2026-12-16T01:40:00".to_string(),
-        };
-        let report_html = build_report_html(&status, &telemetry, true);
-        for token in ["#1C1917", "#C2410C", "#1E3A2F", "#F59E0B", "#FAF8F5", "dir=\"rtl\""] {
-            assert!(report_html.contains(token));
-        }
-        let pdf = render_report_pdf(&status, &telemetry, true).unwrap();
-        assert!(pdf.starts_with(b"%PDF-"));
-
-        running.shutdown();
-        let _ = fs::remove_dir_all(&tmp);
-    }
+    let _ = shutdown_tx.send(true);
+    audio.shutdown();
+    security.remove_console_capability();
+    security.flush_audit_log();
+    let _ = runtime_handle.join();
 }

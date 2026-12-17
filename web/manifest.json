@@ -1,0 +1,20 @@
+{
+  "name": "جِسر — التحكم والربط الفوري",
+  "short_name": "جِسر",
+  "description": "مركز التحكم والاستمرارية والربط الفوري الآمن للكمبيوتر من التابلت والموبايل",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#06090A",
+  "theme_color": "#06090A",
+  "orientation": "any",
+  "dir": "rtl",
+  "lang": "ar",
+  "icons": [
+    {
+      "src": "/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}

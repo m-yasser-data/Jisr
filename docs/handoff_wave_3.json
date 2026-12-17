@@ -1,0 +1,16 @@
+{
+  "wave": 3,
+  "status": "release_ready",
+  "tests_total": 10,
+  "tests_passed": 10,
+  "tests_failed": 0,
+  "release_binary_path": "target/release/jisr.exe",
+  "release_binary_size_mb": 6.14,
+  "cargo_test_warnings": 0,
+  "cargo_release_warnings": 0,
+  "banned_crates_count": 0,
+  "legacy_cleanup_done": true,
+  "ci_workflow_path": ".github/workflows/ci.yml",
+  "readme_path": "README.md",
+  "mcp_stdio_smoke_test": "pass"
+}
