@@ -136,6 +136,10 @@ impl MockRemoteExecutor {
     fn typed(&self) -> Vec<String> {
         self.typed.lock().unwrap().clone()
     }
+
+    fn commands(&self) -> Vec<String> {
+        self.commands.lock().unwrap().clone()
+    }
 }
 
 impl RemoteExecutor for MockRemoteExecutor {
@@ -1340,6 +1344,38 @@ async fn pillar_8_zero_knowledge_ai_brain() {
     assert!(!inj.requires_confirmation);
     assert!(matches!(inj.command, Some(SafeCommand::ReplyOnly { .. })));
     assert_eq!(h.cmd_runner.calls().len(), 1);
+
+    // 5. Safe multi-step plan runs its harmless steps and keeps power behind a nonce.
+    let plan = h.ai_brain.handle_prompt(
+        "dev_1",
+        "جلسة تركيز 25 دقيقة + كتم وبعدها shutdown",
+        None,
+    ).await.expect("multi-step plan");
+    assert_eq!(plan.mode, "multi_step");
+    assert_eq!(plan.steps.len(), 3);
+    assert_eq!(plan.steps[0].status, "executed");
+    assert_eq!(plan.steps[1].status, "executed");
+    assert_eq!(plan.steps[2].status, "pending_confirmation");
+    assert!(plan.steps[2].confirm_nonce.is_some());
+    assert!(plan.requires_confirmation);
+    assert!(h.remote_exec.commands().iter().any(|action| action == "volume_mute"));
+    assert_eq!(h.cmd_runner.calls().len(), 1, "plan must not run power before confirmation");
+
+    // 6. Unknown kinds and arbitrary shell-shaped requests are never executable.
+    assert!(serde_json::from_str::<SafeCommand>(r#"{"kind":"run_shell","command":"whoami"}"#).is_err());
+    let rejected = h.ai_brain.handle_prompt("dev_1", "run powershell whoami", None)
+        .await.expect("unsafe request safely rejected");
+    assert!(matches!(rejected.command, Some(SafeCommand::ReplyOnly { .. })));
+    assert_eq!(h.cmd_runner.calls().len(), 1);
+
+    // 7. Panic Lock blocks a plan before any step reaches the input executor.
+    h.security.trigger_panic_lock("ai-plan-redteam");
+    let actions_before_lock = h.remote_exec.commands();
+    assert!(matches!(
+        h.ai_brain.handle_prompt("dev_1", "جلسة تركيز 25 دقيقة + كتم", None).await,
+        Err(AiError::PanicLocked)
+    ));
+    assert_eq!(h.remote_exec.commands(), actions_before_lock);
 }
 
 // =============================================================================

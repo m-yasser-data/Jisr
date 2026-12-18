@@ -9,6 +9,7 @@
 
 use crate::continuity::{ContinuityManager, PowerStatus};
 use crate::deck::DeckManager;
+use crate::files::FileCageManager;
 use crate::input::InputController;
 use crate::security::{ct_eq_str, random_hex_128, SecurityManager};
 use crate::telemetry::{KillError, TelemetryHub, TelemetrySnapshot};
@@ -133,6 +134,29 @@ pub enum SafeCommand {
     RunDeckMacro {
         preset: String,
     },
+    RunDeckAction {
+        action_id: String,
+    },
+    SmartGuard {
+        action: String,
+        threshold_percent: u32,
+        seconds: u64,
+    },
+    OpenUrl {
+        url: String,
+    },
+    ClipboardSet {
+        text: String,
+    },
+    ScratchpadAppend {
+        content: String,
+    },
+    OpenFolder {
+        folder: String,
+    },
+    MultiStepPlan {
+        steps: Vec<SafeCommand>,
+    },
     KillAliasedProcess {
         alias: String,
     },
@@ -180,6 +204,19 @@ pub struct AiCommandResponse {
     pub command: Option<SafeCommand>,
     pub used_fallback: bool,
     pub scrubbed_prompt: String,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub steps: Vec<AiStepResult>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct AiStepResult {
+    pub index: usize,
+    pub status: String,
+    pub action_summary_ar: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub confirm_nonce: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub error: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -409,6 +446,7 @@ pub struct AiOrchestrator {
     deck: Arc<DeckManager>,
     input: Arc<InputController>,
     telemetry: Arc<TelemetryHub>,
+    files: Mutex<Option<Arc<FileCageManager>>>,
     http_client: Client,
     hmac_key: [u8; 32],
     process_aliases: Mutex<HashMap<String, AliasedProcessEntry>>,
@@ -443,6 +481,7 @@ impl AiOrchestrator {
             deck,
             input,
             telemetry,
+            files: Mutex::new(None),
             http_client,
             hmac_key,
             process_aliases: Mutex::new(HashMap::new()),
@@ -473,6 +512,12 @@ impl AiOrchestrator {
     #[doc(hidden)]
     pub fn set_offline_for_test(&self, offline: bool) {
         self.offline_only.store(offline, Ordering::SeqCst);
+    }
+
+    pub fn set_file_manager(&self, files: Arc<FileCageManager>) {
+        if let Ok(mut guard) = self.files.lock() {
+            *guard = Some(files);
+        }
     }
 
     #[doc(hidden)]
@@ -658,6 +703,16 @@ impl AiOrchestrator {
 
         let normalized = self.validate_and_normalize_command(command)?;
 
+        if let SafeCommand::MultiStepPlan { steps } = normalized.clone() {
+            return self.execute_multi_step_plan(
+                caller_id,
+                steps,
+                used_fallback,
+                scrubbed_prompt,
+                peer_ip,
+            );
+        }
+
         match normalized {
             SafeCommand::ScheduleShutdown { .. } | SafeCommand::KillAliasedProcess { .. } => {
                 self.issue_confirmation_challenge(
@@ -684,6 +739,17 @@ impl AiOrchestrator {
                     peer_ip,
                 )
             }
+            SafeCommand::SmartGuard { .. } => self.issue_confirmation_challenge(
+                caller_id, normalized, summary_override, used_fallback, scrubbed_prompt, peer_ip,
+            ),
+            SafeCommand::RunDeckAction { ref action_id }
+                if self.deck.get_config().pages.iter().flat_map(|page| page.buttons.iter())
+                    .any(|button| button.id == *action_id && button.kind == "macro") =>
+            {
+                self.issue_confirmation_challenge(
+                    caller_id, normalized, summary_override, used_fallback, scrubbed_prompt, peer_ip,
+                )
+            }
             other => self.execute_safe_command_now(
                 caller_id,
                 other,
@@ -694,6 +760,139 @@ impl AiOrchestrator {
                 peer_ip,
             ),
         }
+    }
+
+    fn execute_multi_step_plan(
+        &self,
+        caller_id: &str,
+        steps: Vec<SafeCommand>,
+        used_fallback: bool,
+        scrubbed_prompt: String,
+        peer_ip: Option<IpAddr>,
+    ) -> Result<AiCommandResponse, AiError> {
+        let plan = SafeCommand::MultiStepPlan { steps: steps.clone() };
+        let mut results = Vec::with_capacity(steps.len());
+        let mut first_nonce = None;
+
+        for (index, step) in steps.into_iter().enumerate() {
+            if self.security.is_panic_locked() {
+                self.clear_pending_nonces();
+                results.push(AiStepResult {
+                    index: index + 1,
+                    status: "failed".to_string(),
+                    action_summary_ar: "أوقف Panic Lock تنفيذ الخطة.".to_string(),
+                    confirm_nonce: None,
+                    error: Some("PANIC_LOCKED".to_string()),
+                });
+                break;
+            }
+            let normalized = match self.validate_and_normalize_command(step) {
+                Ok(command) => command,
+                Err(err) => {
+                    results.push(AiStepResult {
+                        index: index + 1,
+                        status: "failed".to_string(),
+                        action_summary_ar: "رُفضت خطوة غير معتمدة".to_string(),
+                        confirm_nonce: None,
+                        error: Some(format!("{err:?}")),
+                    });
+                    continue;
+                }
+            };
+            if matches!(&normalized, SafeCommand::MultiStepPlan { .. }) {
+                return Err(AiError::BadInput("لا يُسمح بتداخل الخطط متعددة الخطوات.".to_string()));
+            }
+            let confirmation_required = matches!(
+                normalized,
+                SafeCommand::ScheduleShutdown { .. } | SafeCommand::KillAliasedProcess { .. }
+            ) || matches!(
+                &normalized,
+                SafeCommand::RunDeckMacro { preset }
+                    if matches!(preset.as_str(), "cinema_sleep" | "night_render" | "instant_privacy")
+            ) || matches!(normalized, SafeCommand::SmartGuard { .. })
+                || matches!(
+                    &normalized,
+                    SafeCommand::RunDeckAction { action_id }
+                        if self.deck.get_config().pages.iter().flat_map(|page| page.buttons.iter())
+                            .any(|button| button.id == *action_id && button.kind == "macro")
+                );
+
+            if confirmation_required {
+                match self.issue_confirmation_challenge(
+                    caller_id,
+                    normalized,
+                    None,
+                    used_fallback,
+                    scrubbed_prompt.clone(),
+                    peer_ip,
+                ) {
+                    Ok(challenge) => {
+                        let nonce = challenge.confirm_nonce;
+                        if first_nonce.is_none() {
+                            first_nonce = nonce.clone();
+                        }
+                        results.push(AiStepResult {
+                            index: index + 1,
+                            status: "pending_confirmation".to_string(),
+                            action_summary_ar: challenge.action_summary_ar,
+                            confirm_nonce: nonce,
+                            error: None,
+                        });
+                    }
+                    Err(err) => results.push(AiStepResult {
+                        index: index + 1,
+                        status: "failed".to_string(),
+                        action_summary_ar: "تعذر تجهيز خطوة تحتاج تأكيدًا".to_string(),
+                        confirm_nonce: None,
+                        error: Some(format!("{err:?}")),
+                    }),
+                }
+                continue;
+            }
+
+            match self.execute_safe_command_now(
+                caller_id,
+                normalized,
+                None,
+                None,
+                used_fallback,
+                scrubbed_prompt.clone(),
+                peer_ip,
+            ) {
+                Ok(done) => results.push(AiStepResult {
+                    index: index + 1,
+                    status: "executed".to_string(),
+                    action_summary_ar: done.reply_ar,
+                    confirm_nonce: None,
+                    error: None,
+                }),
+                Err(err) => results.push(AiStepResult {
+                    index: index + 1,
+                    status: "failed".to_string(),
+                    action_summary_ar: "فشلت الخطوة".to_string(),
+                    confirm_nonce: None,
+                    error: Some(format!("{err:?}")),
+                }),
+            }
+        }
+
+        let requires_confirmation = results.iter().any(|step| step.status == "pending_confirmation");
+        let succeeded = results.iter().filter(|step| step.status == "executed").count();
+        let pending = results.iter().filter(|step| step.status == "pending_confirmation").count();
+        let failed = results.iter().filter(|step| step.status == "failed").count();
+        let reply_ar = format!("الخطة: تم تنفيذ {succeeded}، في انتظار التأكيد {pending}، فشل {failed}.");
+        Ok(AiCommandResponse {
+            mode: "multi_step".to_string(),
+            requires_confirmation,
+            confirm_nonce: first_nonce,
+            expires_in_secs: if requires_confirmation { Some(self.security.policy().ai_brain.confirm_nonce_ttl_secs) } else { None },
+            action_summary_ar: "خطة متعددة الخطوات".to_string(),
+            reply_ar,
+            command: Some(plan),
+            used_fallback,
+            scrubbed_prompt,
+            steps: results,
+        })
     }
 
     fn validate_and_normalize_command(&self, cmd: SafeCommand) -> Result<SafeCommand, AiError> {
@@ -719,13 +918,20 @@ impl AiOrchestrator {
                 })
             }
             SafeCommand::AbortPower => Ok(SafeCommand::AbortPower),
+            SafeCommand::MultiStepPlan { steps } => {
+                if !(1..=5).contains(&steps.len()) || steps.iter().any(|step| matches!(step, SafeCommand::MultiStepPlan { .. })) {
+                    return Err(AiError::BadInput("الخطة يجب أن تحتوي من خطوة إلى خمس خطوات مباشرة فقط.".to_string()));
+                }
+                Ok(SafeCommand::MultiStepPlan { steps })
+            }
             SafeCommand::SetVolume { command } => {
                 let c = command.trim().to_ascii_lowercase();
-                if !matches!(c.as_str(), "volume_up" | "volume_down" | "volume_mute") {
+                if !matches!(c.as_str(), "volume_up" | "volume_down" | "volume_mute" | "media_play_pause" | "media_next" | "media_prev" | "screen_off" | "display_off") {
                     return Ok(SafeCommand::ReplyOnly {
                         message_ar: "أمر الصوت غير مدعوم.".to_string(),
                     });
                 }
+                let c = if c == "display_off" { "screen_off".to_string() } else { c };
                 Ok(SafeCommand::SetVolume { command: c })
             }
             SafeCommand::ToggleNightMode { enabled } => {
@@ -760,6 +966,54 @@ impl AiOrchestrator {
                     });
                 }
                 Ok(SafeCommand::RunDeckMacro { preset: p })
+            }
+            SafeCommand::RunDeckAction { action_id } => {
+                let id = action_id.trim();
+                let registered = self.deck.get_config().pages.iter()
+                    .flat_map(|page| page.buttons.iter())
+                    .any(|button| button.id == id);
+                if id.is_empty() || id.len() > 80 || !registered {
+                    return Err(AiError::BadInput("معرّف اختصار لوحة التحكم غير معتمد.".to_string()));
+                }
+                Ok(SafeCommand::RunDeckAction { action_id: id.to_string() })
+            }
+            SafeCommand::SmartGuard { action, threshold_percent, seconds } => {
+                let action = action.trim().to_ascii_lowercase();
+                if !matches!(action.as_str(), "shutdown" | "restart" | "sleep" | "lock") {
+                    return Err(AiError::BadInput("إجراء الحارس الذكي غير مدعوم.".to_string()));
+                }
+                Ok(SafeCommand::SmartGuard {
+                    action,
+                    threshold_percent: threshold_percent.clamp(1, 100),
+                    seconds: seconds.clamp(1, 86_400),
+                })
+            }
+            SafeCommand::OpenUrl { url } => {
+                let url = url.trim();
+                let lower = url.to_ascii_lowercase();
+                if url.len() > 2048 || !(lower.starts_with("https://") || lower.starts_with("http://")) {
+                    return Err(AiError::BadInput("يُسمح فقط بروابط HTTP أو HTTPS.".to_string()));
+                }
+                Ok(SafeCommand::OpenUrl { url: url.to_string() })
+            }
+            SafeCommand::ClipboardSet { text } => {
+                if text.len() > 16_384 {
+                    return Err(AiError::BadInput("النص أطول من الحد المسموح للحافظة.".to_string()));
+                }
+                Ok(SafeCommand::ClipboardSet { text })
+            }
+            SafeCommand::ScratchpadAppend { content } => {
+                if content.len() > 16_384 {
+                    return Err(AiError::BadInput("النص أطول من الحد المسموح للمفكرة.".to_string()));
+                }
+                Ok(SafeCommand::ScratchpadAppend { content })
+            }
+            SafeCommand::OpenFolder { folder } => {
+                let folder = folder.trim().to_ascii_lowercase();
+                if !matches!(folder.as_str(), "drops" | "send") {
+                    return Err(AiError::BadInput("المجلدات المتاحة للمساعد هي Drops أو Send فقط.".to_string()));
+                }
+                Ok(SafeCommand::OpenFolder { folder })
             }
             SafeCommand::KillAliasedProcess { alias } => {
                 let clean = alias.trim().to_ascii_lowercase();
@@ -801,6 +1055,10 @@ impl AiOrchestrator {
         scrubbed_prompt: String,
         peer_ip: Option<IpAddr>,
     ) -> Result<AiCommandResponse, AiError> {
+        if self.security.is_panic_locked() {
+            self.clear_pending_nonces();
+            return Err(AiError::PanicLocked);
+        }
         let mut bound_process: Option<(u32, String)> = None;
         let default_summary = match &command {
             SafeCommand::ScheduleShutdown {
@@ -905,6 +1163,7 @@ impl AiOrchestrator {
             command: Some(command),
             used_fallback,
             scrubbed_prompt,
+            steps: Vec::new(),
         })
     }
 
@@ -918,6 +1177,10 @@ impl AiOrchestrator {
         scrubbed_prompt: String,
         peer_ip: Option<IpAddr>,
     ) -> Result<AiCommandResponse, AiError> {
+        if self.security.is_panic_locked() {
+            self.clear_pending_nonces();
+            return Err(AiError::PanicLocked);
+        }
         let (mode, action_summary_ar, default_reply) = match &command {
             SafeCommand::AbortPower => {
                 self.continuity
@@ -934,6 +1197,9 @@ impl AiOrchestrator {
                     .input
                     .trigger_remote_command(vol_cmd)
                     .map_err(AiError::ExecutionFailed)?;
+                if vol_cmd == "screen_off" {
+                    self.continuity.record_screen_off_event();
+                }
                 let lbl = res
                     .get("label_ar")
                     .and_then(|v| v.as_str())
@@ -979,6 +1245,46 @@ impl AiOrchestrator {
                 );
                 ("executed", msg.clone(), msg)
             }
+            SafeCommand::OpenUrl { url } => {
+                let message = self.continuity.open_url_on_pc(url).map_err(AiError::ExecutionFailed)?;
+                ("executed", message.clone(), message)
+            }
+            SafeCommand::ClipboardSet { text } => {
+                self.continuity.set_clipboard_text(text).map_err(AiError::ExecutionFailed)?;
+                ("executed", "تم تحديث الحافظة".to_string(), "تم نسخ النص إلى حافظة الجهاز.".to_string())
+            }
+            SafeCommand::ScratchpadAppend { content } => {
+                let existing = self.continuity.get_scratchpad().map_err(AiError::ExecutionFailed)?;
+                let appended = if existing.content.is_empty() { content.clone() } else { format!("{}\n{}", existing.content, content) };
+                self.continuity.save_scratchpad(&appended).map_err(AiError::ExecutionFailed)?;
+                ("executed", "تمت الإضافة إلى المفكرة".to_string(), "تمت إضافة النص إلى المفكرة.".to_string())
+            }
+            SafeCommand::OpenFolder { folder } => {
+                let files = self.files.lock().map_err(|_| AiError::ExecutionFailed("تعذر الوصول الآمن إلى مدير الملفات.".to_string()))?
+                    .clone().ok_or_else(|| AiError::ExecutionFailed("مدير الملفات غير متاح.".to_string()))?;
+                let kind = match folder.as_str() {
+                    "drops" => crate::files::FolderKind::Drops,
+                    "send" => crate::files::FolderKind::Send,
+                    _ => return Err(AiError::BadInput("المجلد غير معتمد.".to_string())),
+                };
+                files.open_folder(kind).map_err(|error| AiError::ExecutionFailed(format!("{error:?}")))?;
+                let message = if folder == "drops" { "تم فتح مجلد Drops." } else { "تم فتح مجلد Send." }.to_string();
+                ("executed", message.clone(), message)
+            }
+            SafeCommand::RunDeckAction { action_id } => {
+                let message = self.deck.run_deck_button(action_id, &self.continuity, &self.input)
+                    .map_err(AiError::ExecutionFailed)?;
+                ("executed", message.clone(), message)
+            }
+            SafeCommand::SmartGuard { action, threshold_percent, seconds } => {
+                let status = self.continuity.schedule_smart_guard(
+                    "cpu_quiet", action, *threshold_percent, *seconds, false,
+                ).map_err(AiError::ExecutionFailed)?;
+                let msg = format!("الحارس الذكي نشط: {}% لمدة {} ثانية قبل {}.", threshold_percent, seconds, crate::continuity::action_label_ar(action));
+                let _ = status;
+                ("executed", msg.clone(), msg)
+            }
+            SafeCommand::MultiStepPlan { .. } => return Err(AiError::BadInput("تعذر تنفيذ خطة متداخلة.".to_string())),
             SafeCommand::RunDeckMacro { preset } => {
                 if matches!(
                     preset.as_str(),
@@ -1032,6 +1338,7 @@ impl AiOrchestrator {
             command: Some(command),
             used_fallback,
             scrubbed_prompt,
+            steps: Vec::new(),
         })
     }
 
@@ -1184,6 +1491,15 @@ impl AiOrchestrator {
                     .run_macro(preset, &self.continuity, &self.input)
                     .map_err(AiError::ExecutionFailed)?
             }
+            SafeCommand::RunDeckAction { action_id } => self.deck
+                .run_deck_button(action_id, &self.continuity, &self.input)
+                .map_err(AiError::ExecutionFailed)?,
+            SafeCommand::SmartGuard { action, threshold_percent, seconds } => {
+                self.continuity.schedule_smart_guard(
+                    "cpu_quiet", action, *threshold_percent, *seconds, false,
+                ).map_err(AiError::ExecutionFailed)?;
+                format!("تم تفعيل الحارس الذكي قبل {}.", crate::continuity::action_label_ar(action))
+            }
             _ => "تم التأكيد.".to_string(),
         };
 
@@ -1227,23 +1543,18 @@ impl AiOrchestrator {
                 .unwrap_or_else(|| "gpt-4o-mini".to_string())
         });
 
-        let system_prompt = r#"You are Jisr (جِسر), a zero-knowledge PC assistant speaking Egyptian Arabic.
-Never invent raw shell commands. Respond ONLY with a single JSON object (no markdown fences) matching one of these exact SafeCommand variants:
-1) {"kind":"schedule_shutdown","action":"shutdown|restart|sleep|hibernate|lock","seconds":0..86400,"force":false,"summary_ar":"..."}
-2) {"kind":"abort_power","summary_ar":"...","reply_ar":"..."}
-3) {"kind":"set_volume","command":"volume_up|volume_down|volume_mute","reply_ar":"..."}
-4) {"kind":"toggle_night_mode","enabled":true|false,"reply_ar":"..."}
-5) {"kind":"toggle_awake","enabled":true|false,"reply_ar":"..."}
-6) {"kind":"start_pomodoro","action":"start|pause|reset|skip","focus_minutes":25,"break_minutes":5,"reply_ar":"..."}
-7) {"kind":"run_deck_macro","preset":"cinema_sleep|night_render|instant_privacy|deep_focus","reply_ar":"..."}
-8) {"kind":"kill_aliased_process","alias":"proc_1","summary_ar":"..."}
-9) {"kind":"reply_only","message_ar":"Egyptian Arabic answer"}"#;
+        let system_prompt = r#"You are Jisr (جِسر), a safe, zero-knowledge PC assistant. Understand Egyptian colloquial Arabic and English; reply in the user's language, normally Egyptian Arabic.
+Never invent, output, or execute shell commands, scripts, PowerShell, arbitrary paths, or unregistered actions. Output exactly one JSON object with no markdown and only these SafeCommand kinds. A plan must contain 1-5 sequential steps, each an object using one of these same safe kinds (no nested plans):
+{"kind":"multi_step_plan","steps":[{"kind":"start_pomodoro","action":"start","focus_minutes":25,"break_minutes":5},{"kind":"set_volume","command":"volume_mute"}]}
+Allowed kinds: schedule_shutdown(action shutdown|restart|sleep|lock, seconds 0..86400, force false); abort_power; set_volume(command volume_up|volume_down|volume_mute|media_play_pause|media_next|media_prev|screen_off); toggle_awake(enabled); start_pomodoro(action start|pause|reset|skip, focus_minutes 5..90, break_minutes 1..30); run_deck_action(action_id exact registered deck button id); run_deck_macro(preset only cinema_sleep|night_render|instant_privacy|deep_focus); smart_guard(action shutdown|restart|sleep|lock, threshold_percent 1..100, seconds 1..86400); open_url(url http:// or https:// only); clipboard_set(text); scratchpad_append(content); open_folder(folder drops|send only); kill_aliased_process(alias proc_N); reply_only(message_ar).
+Power-affecting actions and any plan step that can trigger power must never be treated as already confirmed. The server will require its explicit confirm_nonce; do not claim it ran. Never imply success for unregistered action ids. For performance/health questions, use the supplied live telemetry numbers and do not invent values. Keep replies concise."#;
 
         let telemetry_context = json!({
             "cpu_percent": snap.cpu_percent,
             "ram_percent": snap.ram_percent,
             "ram_used_gb": snap.ram_used_gb,
             "ram_total_gb": snap.ram_total_gb,
+            "disk_free_gb": snap.disks.iter().map(|disk| disk.free_gb).sum::<f64>(),
             "uptime_seconds": snap.uptime_seconds,
             "idle_seconds": snap.idle_seconds,
             "battery_percent": snap.battery_percent,
@@ -1251,6 +1562,8 @@ Never invent raw shell commands. Respond ONLY with a single JSON object (no mark
             "active_timer": power_status.timer.base.active,
             "timer_action": power_status.timer.base.action,
             "timer_remaining_seconds": power_status.timer.remaining_seconds,
+            "smart_guard_active": power_status.smart_guard.active,
+            "smart_guard_kind": power_status.smart_guard.kind,
             "awake_mode": power_status.awake_mode,
             "aliased_processes": aliased_processes
         });
@@ -1490,6 +1803,47 @@ fn offline_fallback_parse(
     aliased: &[OutboundProcessView],
 ) -> SafeCommand {
     let lower = prompt.to_ascii_lowercase();
+
+    let asks_status = ["تقيل", "تقيلة", "وضع الجهاز", "أداء الجهاز", "حالة الجهاز", "performance", "device status", "computer slow"]
+        .iter().any(|phrase| lower.contains(phrase));
+    if asks_status {
+        let disk_free_gb = snap.disks.iter().map(|disk| disk.free_gb).sum::<f64>();
+        return SafeCommand::ReplyOnly {
+            message_ar: format!(
+                "ملخص حي: CPU {}%، RAM {}% ({:.1}/{:.1} GB)، المساحة الحرة {:.1} GB. المؤقت {}{}، الحارس الذكي {}.",
+                snap.cpu_percent,
+                snap.ram_percent,
+                snap.ram_used_gb,
+                snap.ram_total_gb,
+                disk_free_gb,
+                if power_status.timer.base.active { "شغال" } else { "متوقف" },
+                if power_status.timer.base.active { format!(" ({} ثانية)", power_status.timer.remaining_seconds) } else { String::new() },
+                if power_status.smart_guard.active { "شغال" } else { "متوقف" },
+            ),
+        };
+    }
+
+    let asks_focus = lower.contains("pomodoro") || lower.contains("focus session") || prompt.contains("جلسة تركيز") || prompt.contains("بومودورو");
+    let asks_mute = lower.contains("mute") || prompt.contains("كتم") || prompt.contains("اكتم");
+    if asks_focus && asks_mute {
+        let mut steps = vec![
+            SafeCommand::StartPomodoro { action: "start".to_string(), focus_minutes: Some(25), break_minutes: Some(5) },
+            SafeCommand::SetVolume { command: "volume_mute".to_string() },
+        ];
+        if lower.contains("shutdown") || lower.contains("shut down") || prompt.contains("اطفي الجهاز") || prompt.contains("اقفل الجهاز") {
+            steps.push(SafeCommand::ScheduleShutdown { action: "shutdown".to_string(), seconds: 600, force: false });
+        }
+        return SafeCommand::MultiStepPlan { steps };
+    }
+    if prompt.contains("افتح مجلد المستلم") || prompt.contains("افتح مجلد الإرسال") || lower.contains("open send folder") {
+        return SafeCommand::OpenFolder { folder: "send".to_string() };
+    }
+    if prompt.contains("افتح مجلد drops") || lower.contains("open drops folder") {
+        return SafeCommand::OpenFolder { folder: "drops".to_string() };
+    }
+    if prompt.contains("لقطة شاشة") || lower.contains("screenshot") {
+        return SafeCommand::RunDeckAction { action_id: "btn_screenshot".to_string() };
+    }
 
     // 1. Abort active timer
     if lower.contains("abort")

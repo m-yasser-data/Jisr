@@ -102,6 +102,7 @@
     nightMode: false,
     pendingAiNonce: null,
     pendingAiExpiresIn: 0,
+    pendingAiChallenges: [],
     pendingPowerConfirm: null,
     pendingPowerExpiresIn: 0,
     clipboardWs: null,
@@ -591,6 +592,7 @@
     closePowerConfirmModal();
     state.pendingAiNonce = null;
     state.pendingAiExpiresIn = 0;
+    state.pendingAiChallenges = [];
   }
 
   // =========================================================================
@@ -4520,10 +4522,15 @@
   // Wave 2: Zero-Knowledge AI Orchestrator + ar-EG Voice + confirm_nonce
   // =========================================================================
 
-  function openAiConfirmModal(res) {
-    state.pendingAiNonce = res.confirm_nonce;
+  function showCurrentAiConfirmation(res) {
+    const challenge = state.pendingAiChallenges[0];
+    if (!challenge) {
+      closeAiConfirmModal();
+      return;
+    }
+    state.pendingAiNonce = challenge.confirm_nonce;
     state.pendingAiExpiresIn = Math.max(1, Number(res.expires_in_secs || 30));
-    els.aiConfirmSummary.textContent = res.action_summary_ar || "تأكيد تنفيذ الأمر";
+    els.aiConfirmSummary.textContent = challenge.action_summary_ar || "تأكيد تنفيذ الأمر";
     els.aiConfirmCountdown.textContent = `${state.pendingAiExpiresIn}s`;
     if (res.scrubbed_prompt) {
       els.aiConfirmScrubbed.textContent = res.scrubbed_prompt;
@@ -4535,9 +4542,20 @@
     els.aiConfirmOverlay.classList.remove("hidden");
   }
 
+  function openAiConfirmModal(res) {
+    state.pendingAiChallenges = Array.isArray(res.steps)
+      ? res.steps.filter((step) => step.status === "pending_confirmation" && step.confirm_nonce)
+      : [];
+    if (!state.pendingAiChallenges.length && res.confirm_nonce) {
+      state.pendingAiChallenges = [{ confirm_nonce: res.confirm_nonce, action_summary_ar: res.action_summary_ar }];
+    }
+    showCurrentAiConfirmation(res);
+  }
+
   function closeAiConfirmModal() {
     state.pendingAiNonce = null;
     state.pendingAiExpiresIn = 0;
+    state.pendingAiChallenges = [];
     els.aiConfirmOverlay.classList.add("hidden");
   }
 
@@ -4561,7 +4579,13 @@
 
       els.aiReplyBox.classList.remove("hidden");
       els.aiReplyBadge.textContent = res.used_fallback ? "وضع أوفلاين آمن" : "BYOK AI";
-      els.aiReplyText.textContent = res.reply_ar || res.action_summary_ar || "تمت معالجة الطلب";
+      const stepLines = Array.isArray(res.steps) ? res.steps.map((step) => {
+        const label = step.status === "executed" ? "تم التنفيذ" : step.status === "pending_confirmation" ? "في انتظار التأكيد" : "فشل";
+        return `${step.index}. ${label}: ${step.action_summary_ar}${step.error ? ` (${step.error})` : ""}`;
+      }) : [];
+      els.aiReplyText.textContent = stepLines.length
+        ? `${res.reply_ar || "نتيجة الخطة"}\n${stepLines.join("\n")}`
+        : (res.reply_ar || res.action_summary_ar || "تمت معالجة الطلب");
       els.aiModeBadge.textContent = res.used_fallback ? "أوفلاين" : "BYOK AI";
 
       if (res.requires_confirmation && res.confirm_nonce) {
@@ -4585,6 +4609,14 @@
     });
   }
 
+  document.querySelectorAll(".ai-quick-prompt[data-ai-prompt]").forEach((button) => {
+    button.addEventListener("click", () => {
+      const prompt = button.dataset.aiPrompt || "";
+      els.aiPromptInput.value = prompt;
+      submitAiPrompt(prompt);
+    });
+  });
+
   if (els.aiConfirmCancelBtn) {
     els.aiConfirmCancelBtn.addEventListener("click", closeAiConfirmModal);
   }
@@ -4607,9 +4639,14 @@
           method: "POST",
           body: JSON.stringify({ confirm_nonce: nonce }),
         });
-        closeAiConfirmModal();
+        const remainingChallenges = state.pendingAiChallenges.slice(1);
         els.aiReplyBox.classList.remove("hidden");
-        els.aiReplyText.textContent = res.reply_ar || res.action_summary_ar || "تم التنفيذ";
+        els.aiReplyText.textContent += `\nتم التنفيذ بعد التأكيد: ${res.reply_ar || res.action_summary_ar || "اكتملت الخطوة"}`;
+        closeAiConfirmModal();
+        if (remainingChallenges.length) {
+          state.pendingAiChallenges = remainingChallenges;
+          showCurrentAiConfirmation({ expires_in_secs: 30, scrubbed_prompt: "" });
+        }
         showToast(res.reply_ar || "تم تنفيذ الأمر بنجاح");
         fetchStatus();
       } catch (err) {

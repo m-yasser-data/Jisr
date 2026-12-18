@@ -3024,6 +3024,8 @@ async fn post_ai_command(
         CallerAuth::Device(dev) => dev.id,
     };
 
+    // The AI brain receives only the existing safe file-cage manager; no shell runner is exposed.
+    state.ai_brain.set_file_manager(Arc::clone(&state.files));
     match state
         .ai_brain
         .handle_prompt(&caller_id, &body.prompt, Some(peer_addr.ip()))
