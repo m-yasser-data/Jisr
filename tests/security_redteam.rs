@@ -2528,6 +2528,68 @@ async fn wave5_track2b_readiness_requires_session_respects_panic_lock_and_redact
 }
 
 #[tokio::test]
+async fn wave5_track4a_telemetry_export_is_authenticated_and_nostore() {
+    let h = TestHarness::new();
+
+    let unauthenticated = Request::get("/api/v1/telemetry/export?format=csv")
+        .header(header::HOST, "127.0.0.1:8765")
+        .body(Body::empty())
+        .unwrap();
+    let (status, _, _) = h
+        .dispatch_as_peer(file_test_peer(), unauthenticated)
+        .await;
+    assert_eq!(status, StatusCode::UNAUTHORIZED);
+
+    let (token, _) = h.pair_temp_device();
+    let invalid = Request::get("/api/v1/telemetry/export?format=xlsx")
+        .header(header::HOST, "127.0.0.1:8765")
+        .header(header::COOKIE, format!("jisr_session={token}"))
+        .body(Body::empty())
+        .unwrap();
+    let (status, _, body) = h.dispatch_as_peer(file_test_peer(), invalid).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "body={body}");
+    assert!(body.contains("format=csv") && body.contains("format=json"));
+
+    for (format, content_type, filename) in [
+        ("csv", "text/csv; charset=utf-8", "jisr-telemetry.csv"),
+        (
+            "json",
+            "application/json; charset=utf-8",
+            "jisr-telemetry.json",
+        ),
+    ] {
+        let request = Request::get(format!("/api/v1/telemetry/export?format={format}"))
+            .header(header::HOST, "127.0.0.1:8765")
+            .header(header::COOKIE, format!("jisr_session={token}"))
+            .body(Body::empty())
+            .unwrap();
+        let (status, headers, body) = h.dispatch_as_peer(file_test_peer(), request).await;
+        assert_eq!(status, StatusCode::OK, "format={format} body={body}");
+        assert_eq!(headers[header::CONTENT_TYPE], content_type);
+        assert_eq!(
+            headers[header::CONTENT_DISPOSITION],
+            format!("attachment; filename=\"{filename}\"")
+        );
+        assert_eq!(headers[header::CACHE_CONTROL], "no-store");
+        if format == "csv" {
+            assert!(body.starts_with("timestamp_utc,cpu_percent,ram_percent,ram_used_mb,ram_total_mb,power_state\r\n"));
+        } else {
+            let _: Value = serde_json::from_str(&body).expect("export is valid JSON");
+        }
+    }
+
+    h.security.trigger_panic_lock("telemetry-export-redteam");
+    let locked = Request::get("/api/v1/telemetry/export?format=csv")
+        .header(header::HOST, "127.0.0.1:8765")
+        .header(header::COOKIE, format!("jisr_session={token}"))
+        .body(Body::empty())
+        .unwrap();
+    let (status, _, body) = h.dispatch_as_peer(file_test_peer(), locked).await;
+    assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE, "body={body}");
+    assert!(body.contains("PANIC_LOCKED"));
+}
+
+#[tokio::test]
 async fn track1_download_progress_is_scoped_and_does_not_change_bytes() {
     use jisr::files::FileWsEvent;
     let h = TestHarness::new();

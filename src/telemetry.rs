@@ -3,7 +3,7 @@
 
 use crate::continuity::get_user_idle_seconds;
 use crate::security::atomic_write_file;
-use chrono::{Duration as ChronoDuration, Local};
+use chrono::{Duration as ChronoDuration, Local, SecondsFormat, Utc};
 use serde::{Deserialize, Serialize};
 use std::collections::VecDeque;
 use std::fs;
@@ -13,6 +13,132 @@ use std::time::{Duration, Instant};
 use sysinfo::{Disks, Networks, Pid, ProcessesToUpdate, System};
 use tokio::sync::broadcast;
 use windows_sys::Win32::System::Power::{GetSystemPowerStatus, SYSTEM_POWER_STATUS};
+
+pub const PERFORMANCE_RING_CAPACITY: usize = 3600;
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct PerformanceSample {
+    pub timestamp_utc: String,
+    pub cpu_percent: u32,
+    pub ram_percent: u32,
+    pub ram_used_mb: f64,
+    pub ram_total_mb: f64,
+    pub power_state: String,
+}
+
+/// RAM-only bounded history for one-second machine performance samples.
+#[derive(Debug, Default)]
+pub struct TelemetryRingBuffer {
+    samples: Mutex<VecDeque<PerformanceSample>>,
+}
+
+impl TelemetryRingBuffer {
+    pub fn push(&self, sample: PerformanceSample) {
+        let Ok(mut samples) = self.samples.lock() else {
+            return;
+        };
+        if samples.len() == PERFORMANCE_RING_CAPACITY {
+            samples.pop_front();
+        }
+        samples.push_back(sample);
+    }
+
+    pub fn snapshot(&self) -> Vec<PerformanceSample> {
+        self.samples
+            .lock()
+            .map(|samples| samples.iter().cloned().collect())
+            .unwrap_or_default()
+    }
+}
+
+/// RFC 4180 cell encoding with spreadsheet formula injection protection.
+pub fn csv_escape_text_cell(value: &str) -> String {
+    let trimmed = value.trim_start_matches(' ');
+    let protected = matches!(trimmed.chars().next(), Some('=' | '+' | '-' | '@' | '\t' | '\r'));
+    let value = if protected {
+        format!("'{value}")
+    } else {
+        value.to_string()
+    };
+    if value.chars().any(|ch| matches!(ch, ',' | '"' | '\r' | '\n')) {
+        format!("\"{}\"", value.replace('"', "\"\""))
+    } else {
+        value
+    }
+}
+
+pub fn performance_samples_csv(samples: &[PerformanceSample]) -> String {
+    use std::fmt::Write as _;
+
+    let mut csv = String::from(
+        "timestamp_utc,cpu_percent,ram_percent,ram_used_mb,ram_total_mb,power_state\r\n",
+    );
+    for sample in samples {
+        let _ = write!(
+            csv,
+            "{},{},{},{:.2},{:.2},{}\r\n",
+            csv_escape_text_cell(&sample.timestamp_utc),
+            sample.cpu_percent,
+            sample.ram_percent,
+            sample.ram_used_mb,
+            sample.ram_total_mb,
+            csv_escape_text_cell(&sample.power_state),
+        );
+    }
+    csv
+}
+
+pub fn new_performance_sample(
+    cpu_percent: u32,
+    ram_percent: u32,
+    ram_used_mb: f64,
+    ram_total_mb: f64,
+    power_state: String,
+) -> PerformanceSample {
+    PerformanceSample {
+        timestamp_utc: Utc::now().to_rfc3339_opts(SecondsFormat::Secs, true),
+        cpu_percent,
+        ram_percent,
+        ram_used_mb,
+        ram_total_mb,
+        power_state,
+    }
+}
+
+#[cfg(test)]
+mod performance_export_tests {
+    use super::{
+        csv_escape_text_cell, new_performance_sample, performance_samples_csv,
+        TelemetryRingBuffer, PERFORMANCE_RING_CAPACITY,
+    };
+
+    #[test]
+    fn csv_text_cells_prevent_formula_injection_and_preserve_plain_values() {
+        assert_eq!(csv_escape_text_cell("=cmd|'/C calc'!A0"), "'=cmd|'/C calc'!A0");
+        assert_eq!(csv_escape_text_cell(" +SUM(1,1)"), "\"' +SUM(1,1)\"");
+        assert_eq!(csv_escape_text_cell("@SUM(1,1)"), "\"'@SUM(1,1)\"");
+        assert_eq!(csv_escape_text_cell("-1+1"), "'-1+1");
+        assert_eq!(csv_escape_text_cell("ordinary text"), "ordinary text");
+        assert_eq!(csv_escape_text_cell("plain, text"), "\"plain, text\"");
+        assert_eq!(csv_escape_text_cell("a\"b"), "\"a\"\"b\"");
+        assert_eq!(csv_escape_text_cell("\tcommand"), "'\tcommand");
+        assert_eq!(csv_escape_text_cell("\rcommand"), "\"'\rcommand\"");
+    }
+
+    #[test]
+    fn csv_keeps_numeric_columns_unquoted_and_ring_is_bounded() {
+        let sample = new_performance_sample(12, 34, 123.0, 456.0, "normal".to_string());
+        let csv = performance_samples_csv(&[sample]);
+        assert!(csv.contains(",12,34,123.00,456.00,normal\r\n"));
+        let ring = TelemetryRingBuffer::default();
+        for value in 0..=PERFORMANCE_RING_CAPACITY {
+            ring.push(new_performance_sample(value as u32, 0, 0.0, 1.0, "normal".to_string()));
+        }
+        let samples = ring.snapshot();
+        assert_eq!(samples.len(), PERFORMANCE_RING_CAPACITY);
+        assert_eq!(samples[0].cpu_percent, 1);
+    }
+}
 
 pub const CRITICAL_PROCESS_BLACKLIST: &[&str] = &[
     "system",
@@ -163,6 +289,7 @@ struct TelemetryInner {
 pub struct TelemetryHub {
     inner: Mutex<TelemetryInner>,
     broadcast_tx: broadcast::Sender<Arc<TelemetrySnapshot>>,
+    performance_history: TelemetryRingBuffer,
     pomodoro_path: PathBuf,
     pomodoro: Mutex<PomodoroState>,
 }
@@ -198,6 +325,7 @@ impl TelemetryHub {
                 last_snapshot: None,
             }),
             broadcast_tx,
+            performance_history: TelemetryRingBuffer::default(),
             pomodoro_path,
             pomodoro: Mutex::new(pomo),
         })
@@ -233,8 +361,48 @@ impl TelemetryHub {
     }
 
     pub fn broadcast_tick(&self, lan_ip: String) {
+        self.broadcast_tick_with_power_state(lan_ip, "normal");
+    }
+
+    pub fn broadcast_tick_with_power_state(&self, lan_ip: String, power_state: &str) {
         let snap = self.sample_snapshot(lan_ip, true);
+        self.performance_history.push(new_performance_sample(
+            snap.cpu_percent,
+            snap.ram_percent,
+            snap.ram_used_gb * 1024.0,
+            snap.ram_total_gb * 1024.0,
+            power_state.to_string(),
+        ));
         let _ = self.broadcast_tx.send(snap);
+    }
+
+    /// Low-cost one-second sample used when no websocket needs the full telemetry refresh.
+    pub fn record_performance_sample(&self, power_state: &str) {
+        let Ok(mut inner) = self.inner.lock() else {
+            return;
+        };
+        inner.system.refresh_cpu_usage();
+        inner.system.refresh_memory();
+        let total_mem = inner.system.total_memory();
+        let used_mem = inner.system.used_memory();
+        let ram_percent = if total_mem > 0 {
+            ((used_mem as f64 / total_mem as f64) * 100.0)
+                .round()
+                .clamp(0.0, 100.0) as u32
+        } else {
+            0
+        };
+        self.performance_history.push(new_performance_sample(
+            inner.system.global_cpu_usage().round().clamp(0.0, 100.0) as u32,
+            ram_percent,
+            used_mem as f64 / 1_048_576.0,
+            total_mem as f64 / 1_048_576.0,
+            power_state.to_string(),
+        ));
+    }
+
+    pub fn performance_history(&self) -> Vec<PerformanceSample> {
+        self.performance_history.snapshot()
     }
 
     fn sample_snapshot(&self, lan_ip: String, push_history: bool) -> Arc<TelemetrySnapshot> {

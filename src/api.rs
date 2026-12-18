@@ -382,6 +382,7 @@ pub fn build_router(state: AppState) -> Router {
         .route("/api/v1/deck/run", post(post_deck_run))
         // Telemetry, Processes, Pomodoro & Reports
         .route("/api/v1/telemetry", get(get_telemetry))
+        .route("/api/v1/telemetry/export", get(get_telemetry_export))
         .route("/api/v1/processes/:pid/kill", post(post_kill_process))
         .route("/api/v1/pomodoro", get(get_pomodoro).post(post_pomodoro))
         .route("/api/v1/reports/html", get(get_report_html))
@@ -755,6 +756,7 @@ async fn get_schema() -> Response {
                 "POST /api/v1/settings/autostart",
                 "GET /api/v1/status",
                 "GET /api/v1/readiness",
+                "GET /api/v1/telemetry/export?format=csv|json",
                 "POST /api/v1/power/challenge",
                 "POST /api/v1/power/preview",
                 "POST /api/v1/power/schedule",
@@ -1867,6 +1869,66 @@ async fn get_telemetry(
         .map(|ip| ip.to_string())
         .unwrap_or_else(|| "127.0.0.1".to_string());
     api_ok(StatusCode::OK, &*state.telemetry.snapshot(lan_ip))
+}
+
+async fn get_telemetry_export(
+    State(state): State<AppState>,
+    ConnectInfo(peer_addr): ConnectInfo<SocketAddr>,
+    headers: HeaderMap,
+    RawQuery(raw_query): RawQuery,
+) -> Response {
+    if let Err(resp) = require_session_or_console(&state, peer_addr.ip(), &headers) {
+        return resp;
+    }
+
+    let formats: Vec<&str> = raw_query
+        .as_deref()
+        .unwrap_or_default()
+        .split('&')
+        .filter_map(|pair| pair.split_once('='))
+        .filter_map(|(key, value)| (key == "format").then_some(value))
+        .collect();
+    if formats.len() != 1 || !matches!(formats[0], "csv" | "json") {
+        return api_err(
+            StatusCode::BAD_REQUEST,
+            "INVALID_FORMAT",
+            "صيغة التصدير غير صالحة؛ استخدم format=csv أو format=json.",
+        );
+    }
+
+    let (body, content_type, filename) = if formats[0] == "csv" {
+        (
+            crate::telemetry::performance_samples_csv(&state.telemetry.performance_history()),
+            "text/csv; charset=utf-8",
+            "jisr-telemetry.csv",
+        )
+    } else {
+        let body = serde_json::to_string(&state.telemetry.performance_history())
+            .unwrap_or_else(|_| "[]".to_string());
+        (
+            body,
+            "application/json; charset=utf-8",
+            "jisr-telemetry.json",
+        )
+    };
+    let mut response = Response::new(Body::from(body));
+    *response.status_mut() = StatusCode::OK;
+    response
+        .headers_mut()
+        .insert(header::CONTENT_TYPE, HeaderValue::from_static(content_type));
+    response.headers_mut().insert(
+        header::CONTENT_DISPOSITION,
+        HeaderValue::from_static(if filename == "jisr-telemetry.csv" {
+            "attachment; filename=\"jisr-telemetry.csv\""
+        } else {
+            "attachment; filename=\"jisr-telemetry.json\""
+        }),
+    );
+    response.headers_mut().insert(
+        header::CACHE_CONTROL,
+        HeaderValue::from_static("no-store"),
+    );
+    response
 }
 
 async fn post_kill_process(

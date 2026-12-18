@@ -181,6 +181,8 @@
     overviewUptimeVal: $("overviewUptimeVal"),
     overviewCpuLine: $("overviewCpuLine"),
     overviewRamLine: $("overviewRamLine"),
+    exportTelemetryCsvBtn: $("exportTelemetryCsvBtn"),
+    exportTelemetryJsonBtn: $("exportTelemetryJsonBtn"),
     aiCommandForm: $("aiCommandForm"),
     aiPromptInput: $("aiPromptInput"),
     aiMicBtn: $("aiMicBtn"),
@@ -2806,6 +2808,45 @@
 
   els.downloadPdfBtn.addEventListener("click", () => downloadPdfReport(false));
   els.downloadAiPdfBtn.addEventListener("click", () => downloadPdfReport(true));
+  els.exportTelemetryCsvBtn.addEventListener("click", () => downloadTelemetryExport("csv"));
+  els.exportTelemetryJsonBtn.addEventListener("click", () => downloadTelemetryExport("json"));
+
+  async function downloadTelemetryExport(format) {
+    const btn = format === "csv" ? els.exportTelemetryCsvBtn : els.exportTelemetryJsonBtn;
+    btn.disabled = true;
+    try {
+      const res = await fetch(`/api/v1/telemetry/export?format=${format}`, {
+        credentials: "same-origin",
+        headers: { Accept: format === "csv" ? "text/csv" : "application/json" },
+      });
+      if (!res.ok) {
+        const envelope = await res.json().catch(() => null);
+        const data = envelope && envelope.data;
+        if (res.status === 401) {
+          state.authorized = false;
+          els.pairOverlay.classList.remove("hidden");
+        } else if (res.status === 503 && data && data.code === "PANIC_LOCKED") {
+          state.panicLocked = true;
+          showPanicOverlay();
+        }
+        throw new Error((data && data.message) || `HTTP ${res.status}`);
+      }
+      const blob = await res.blob();
+      const objectUrl = URL.createObjectURL(blob);
+      const link = document.createElement("a");
+      link.href = objectUrl;
+      link.download = format === "csv" ? "jisr-telemetry.csv" : "jisr-telemetry.json";
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      window.setTimeout(() => URL.revokeObjectURL(objectUrl), 1000);
+      showToast("تم تصدير بيانات الأداء بنجاح");
+    } catch (err) {
+      showToast(`خطأ: ${err.message}`);
+    } finally {
+      btn.disabled = false;
+    }
+  }
 
   async function downloadPdfReport(withAi) {
     const btn = withAi ? els.downloadAiPdfBtn : els.downloadPdfBtn;

@@ -489,18 +489,29 @@ fn main() {
                         }
                         _ = ticker.tick() => {
                             tel_state.telemetry.tick_pomodoro();
-                            if tel_state.telemetry.ws_receiver_count() == 0
-                                && !tel_state.continuity.has_active_cpu_guard()
-                            {
-                                continue;
-                            }
+                            let power_state = if tel_state.security.is_panic_locked() {
+                                "panic_lock"
+                            } else {
+                                let status = tel_state.continuity.get_status();
+                                if status.smart_guard.active {
+                                    "smart_guard"
+                                } else if status.timer.base.active {
+                                    "timer_active"
+                                } else {
+                                    "normal"
+                                }
+                            };
                             if tel_state.telemetry.ws_receiver_count() > 0 {
                                 let lan_ip = tel_state
                                     .security
                                     .active_lan_ip()
                                     .map(|ip| ip.to_string())
                                     .unwrap_or_else(|| "127.0.0.1".to_string());
-                                tel_state.telemetry.broadcast_tick(lan_ip);
+                                tel_state
+                                    .telemetry
+                                    .broadcast_tick_with_power_state(lan_ip, power_state);
+                            } else {
+                                tel_state.telemetry.record_performance_sample(power_state);
                             }
                         }
                     }
