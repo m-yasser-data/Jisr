@@ -1620,7 +1620,110 @@ body {
   min-width: 0;
 }
 
-.upload-progress {
+.version-chip {
+  display: inline-block;
+  margin-inline: 3px;
+  padding: 1px 6px;
+  border-radius: 6px;
+  color: var(--accent-ink);
+  background: var(--surface-selected);
+  font-size: .75rem;
+  font-weight: 600;
+}
+
+#sidebarHost,
+.file-name,
+.transfer-progress strong,
+#filesCard .card-sub {
+  overflow-wrap: anywhere;
+}
+
+#filesCard .btn {
+  min-height: 46px;
+  border-color: var(--accent);
+  touch-action: manipulation;
+}
+
+#filesCard .btn:focus-visible {
+  outline: 3px solid var(--accent);
+  outline-offset: 3px;
+}
+
+#filesCard .folder-action {
+  width: 100%;
+}
+
+.folder-code {
+  text-align: right;
+  display: block;
+  font-size: .8rem;
+  font-weight: 500;
+  color: var(--text-secondary);
+}
+
+#filesCard .dual-grid {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 330px), 1fr));
+}
+
+#filesCard .send-file {
+  padding: 12px;
+  background: var(--surface);
+  gap: 10px;
+}
+
+.file-info {
+  flex: 1 1 115px;
+  min-width: 0;
+}
+
+.file-col .card-sub[dir="ltr"] {
+  text-align: right;
+  font-size: .8rem;
+}
+
+.file-type {
+  display: grid;
+  place-items: center;
+  min-width: 46px;
+  min-height: 46px;
+  padding-inline: 6px;
+  background: var(--surface-selected);
+  color: var(--accent-ink);
+  border-radius: 10px;
+  font-weight: 700;
+  font-size: .82rem;
+}
+
+.send-file .btn {
+  padding-inline: 12px;
+  flex: 0 0 auto;
+  max-width: 100%;
+}
+
+.transfer-progress .sidebar-status-row {
+  flex-wrap: wrap;
+  color: var(--text-body);
+}
+
+.transfer-progress progress {
+  width: 100%;
+  height: 12px;
+  accent-color: var(--accent);
+  border-radius: 8px;
+  background-color: var(--surface-selected);
+}
+
+.transfer-progress progress::-webkit-progress-bar {
+  background-color: var(--surface-selected);
+  border-radius: 8px;
+}
+
+.transfer-progress progress::-webkit-progress-value {
+  background-color: var(--accent);
+  border-radius: 8px;
+}
+
+.transfer-progress {
   margin-block-start: 12px;
   padding: 12px 14px;
   border-radius: var(--radius-control);

@@ -2,16 +2,17 @@
 <html lang="ar" dir="rtl" data-theme="dark">
 <head>
   <meta charset="UTF-8" />
+  <meta name="jisr-version" content="__JISR_VERSION__" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
   <meta name="theme-color" content="#0B0E14" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
   <meta name="mobile-web-app-capable" content="yes" />
   <title>جِسر — التحكم والربط الفوري</title>
-  <link rel="manifest" href="/manifest.json" />
-  <link rel="icon" type="image/svg+xml" href="/icon.svg" />
-  <link rel="apple-touch-icon" href="/icon.svg" />
-  <link rel="stylesheet" href="/styles.css" />
+  <link rel="manifest" href="/manifest.json?v=__JISR_VERSION__" />
+  <link rel="icon" type="image/svg+xml" href="/icon.svg?v=__JISR_VERSION__" />
+  <link rel="apple-touch-icon" href="/icon.svg?v=__JISR_VERSION__" />
+  <link rel="stylesheet" href="/styles.css?v=__JISR_VERSION__" />
 </head>
 <body>
   <!-- OLED Night Eye Mode Overlay -->
@@ -127,7 +128,7 @@
     <!-- Start Sidebar (>= 768px) -->
     <aside class="sidebar" aria-label="القائمة الرئيسية">
       <div class="brand-box">
-        <img src="/icon.svg" alt="شعار جِسر" class="brand-logo" width="44" height="44" />
+        <img src="/icon.svg?v=__JISR_VERSION__" alt="شعار جِسر" class="brand-logo" width="44" height="44" />
         <div class="brand-meta">
           <p class="brand-name">جِسر</p>
           <span class="brand-tag">التحكم والربط الفوري</span>
@@ -168,7 +169,7 @@
 
       <div class="sidebar-status-box">
         <div class="sidebar-status-row">
-          <span>الجهاز</span>
+          <span>الجهاز <bdi class="version-chip mono" dir="ltr">v__JISR_VERSION__</bdi></span>
           <strong id="sidebarHost" class="mono">--</strong>
         </div>
         <div class="sidebar-status-row">
@@ -969,8 +970,8 @@
           <div id="filesCard" class="card">
             <div class="card-header">
               <div>
-                <h2 class="card-title">نقل الملفات السريع (Streaming File Cage)</h2>
-                <p class="card-sub">رفع وتحميل مباشر بذاكرة ثابتة وحماية لمساحة القرص</p>
+                <h2 class="card-title">نقل الملفات</h2>
+                <p class="card-sub">ارفع ملف للكمبيوتر أو نزّل ملف منه. المجلدات بتتفتح على الكمبيوتر.</p>
               </div>
               <div class="cta-row">
                 <span id="filesDiskMeta" class="status-pill mono">متاح: -- GB</span>
@@ -978,40 +979,47 @@
               </div>
             </div>
 
-            <div id="fileDropzone" class="dropzone" tabindex="0" role="button" aria-label="اسحب ملف هنا أو اضغط لاختيار ملف للرفع">
+            <input id="filePickerInput" type="file" hidden />
+            <div id="fileDropzone" class="dropzone">
               <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
               <div class="dropzone-text">
                 <strong>اسحب أي ملف هنا عشان تبعته للكمبيوتر (<span class="mono">Jisr_Drops</span>)</strong>
-                <span class="card-sub">أو اختار ملف من جهازك — الحد الأقصى للملف <span id="filesMaxMb" class="mono">2048</span> MB</span>
+                <span class="card-sub">أو اختار ملف من جهازك — الحد الأقصى للملف <bdi dir="ltr"><span id="filesMaxMb" class="mono">2048</span> MB</bdi></span>
               </div>
-              <input id="filePickerInput" type="file" class="sr-only" />
               <button id="filePickBtn" type="button" class="btn btn-selected">اختار ملف للرفع</button>
             </div>
 
-            <div id="fileUploadProgressWrap" class="upload-progress hidden" aria-live="polite">
+            <div id="fileUploadProgressWrap" class="transfer-progress hidden">
               <div class="sidebar-status-row">
-                <strong id="fileUploadName" class="mono">--</strong>
-                <span id="fileUploadStatus" class="mono">0%</span>
+                <strong>رفع · <bdi id="fileUploadName"></bdi></strong>
+                <span id="fileUploadStatus" dir="auto"></span>
               </div>
-              <div class="disk-bar-track">
-                <div id="fileUploadBarFill" class="disk-bar-fill" style="width: 0%;"></div>
-              </div>
+              <progress id="fileUploadBarFill" max="100" value="0" aria-label="تقدّم رفع الملف"></progress>
             </div>
+            <div id="downloadTransfers"></div>
 
             <div class="dual-grid" style="margin-block-start: 16px;">
               <div class="file-col">
                 <div class="card-header" style="margin-block-end: 10px;">
-                  <h3 class="card-title">المستلم من جهازك (<span class="mono">Jisr_Drops</span>)</h3>
+                  <h3 class="card-title">المستلم من جهازك <bdi dir="ltr" class="folder-code mono">Jisr_Drops</bdi></h3>
                   <span id="filesDropsCount" class="badge mono">0</span>
                 </div>
+                <button type="button" class="btn btn-secondary folder-action" data-folder="drops">
+                  <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6a2 2 0 0 1 2-2h5l2 3h7a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><path d="M3 10h18"/></svg>
+                  افتح مجلد المستلم
+                </button>
                 <div id="filesDropsList" class="devices-list"></div>
               </div>
 
               <div class="file-col">
                 <div class="card-header" style="margin-block-end: 10px;">
-                  <h3 class="card-title">جاهز للتحميل على جهازك (<span class="mono">Jisr_Send</span>)</h3>
+                  <h3 class="card-title">جاهز للتحميل على جهازك <bdi dir="ltr" class="folder-code mono">Jisr_Send</bdi></h3>
                   <span id="filesSendCount" class="badge badge-accent mono">0</span>
                 </div>
+                <button type="button" class="btn btn-secondary folder-action" data-folder="send">
+                  <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6a2 2 0 0 1 2-2h5l2 3h7a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><path d="M3 10h18"/></svg>
+                  افتح مجلد الإرسال
+                </button>
                 <div id="filesSendList" class="devices-list"></div>
               </div>
             </div>
@@ -1358,6 +1366,6 @@
 
   <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
 
-  <script src="/app.js" defer></script>
+  <script src="/app.js?v=__JISR_VERSION__" defer></script>
 </body>
 </html>

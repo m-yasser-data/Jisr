@@ -2179,3 +2179,231 @@ async fn pillar_16_zero_ghost_mic_and_feedback_loop_guard() {
     assert_eq!(post_panic_code, 503);
     assert!(post_panic_body.contains("PANIC_LOCKED"));
 }
+
+// Track 1 — exercise the real router with a recording launcher, never Explorer.
+fn folder_harness() -> (TestHarness, Arc<Mutex<Vec<PathBuf>>>) {
+    let mut h = TestHarness::new();
+    let calls = Arc::new(Mutex::new(Vec::new()));
+    let sink = Arc::clone(&calls);
+    h.files = FileCageManager::with_folder_launcher(
+        Arc::clone(&h.security),
+        &h.temp_dir.join("cage"),
+        move |dir| {
+            sink.lock().unwrap().push(dir.to_path_buf());
+            Ok(())
+        },
+    );
+    (h, calls)
+}
+
+fn folder_request(body: &str, token: &str) -> Request<Body> {
+    Request::post("/api/files/open-folder")
+        .header(header::HOST, "127.0.0.1:8765")
+        .header(header::ORIGIN, "http://127.0.0.1:8765")
+        .header(header::CONTENT_TYPE, "application/json")
+        .header(header::COOKIE, format!("jisr_session={token}"))
+        .header("x-jisr-client", "1")
+        .body(Body::from(body.to_owned()))
+        .unwrap()
+}
+
+fn file_test_peer() -> SocketAddr {
+    SocketAddr::from(([127, 0, 0, 1], 39000))
+}
+
+#[tokio::test]
+async fn track1_rejects_paths_and_non_enum_json() {
+    use jisr::files::FolderKind;
+    let (h, calls) = folder_harness();
+    let (token, _) = h.pair_temp_device();
+    for invalid in [
+        json!("../"),
+        json!(r"C:\Windows"),
+        json!(r"..\Jisr_Send"),
+        json!("%2e%2e%2f"),
+        json!("send.exe"),
+        json!("Send"),
+        json!("drops "),
+        json!({"send": null}),
+        json!({"kind": "send", "path": "../"}),
+        json!(["drops"]),
+        json!(0),
+        Value::Null,
+    ] {
+        let body = invalid.to_string();
+        assert!(serde_json::from_str::<FolderKind>(&body).is_err(), "{body}");
+        let (code, _, response) = h
+            .dispatch_as_peer(file_test_peer(), folder_request(&body, &token))
+            .await;
+        assert!(matches!(
+            code,
+            StatusCode::BAD_REQUEST | StatusCode::UNPROCESSABLE_ENTITY
+        ));
+        assert!(response.contains("INVALID_FOLDER"));
+    }
+    let mut query = folder_request(r#""send""#, &token);
+    *query.uri_mut() = "/api/files/open-folder?path=evil".parse().unwrap();
+    let (code, _, _) = h.dispatch_as_peer(file_test_peer(), query).await;
+    assert_eq!(code, StatusCode::BAD_REQUEST);
+    assert!(calls.lock().unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn track1_requires_session_origin_and_csrf_before_launch() {
+    let (h, calls) = folder_harness();
+    let (token, _) = h.pair_temp_device();
+    for (missing, expected, reason) in [
+        ("cookie", StatusCode::UNAUTHORIZED, "UNAUTHORIZED"),
+        ("origin", StatusCode::FORBIDDEN, "FORBIDDEN_ORIGIN"),
+        (
+            "x-jisr-client",
+            StatusCode::FORBIDDEN,
+            "MISSING_CSRF_HEADER",
+        ),
+    ] {
+        let mut req = folder_request(r#""send""#, &token);
+        req.headers_mut().remove(missing);
+        let (status, _, body) = h.dispatch_as_peer(file_test_peer(), req).await;
+        assert_eq!(status, expected);
+        assert!(body.contains(reason));
+    }
+    assert!(calls.lock().unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn track1_opens_only_pinned_directories_and_rejects_a_file() {
+    let (h, calls) = folder_harness();
+    let (token, _) = h.pair_temp_device();
+    for kind in ["drops", "send"] {
+        let req = folder_request(&json!(kind).to_string(), &token);
+        let (status, _, body) = h.dispatch_as_peer(file_test_peer(), req).await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(
+            serde_json::from_str::<Value>(&body).unwrap()["data"]["launched"],
+            true
+        );
+        assert!(!body.contains("jisr_redteam_"));
+    }
+    let root = fs::canonicalize(h.temp_dir.join("cage")).unwrap();
+    assert_eq!(
+        *calls.lock().unwrap(),
+        vec![root.join("Jisr_Drops"), root.join("Jisr_Send")]
+    );
+    fs::remove_dir(h.files.send_dir()).unwrap();
+    fs::write(h.files.send_dir(), b"not a directory").unwrap();
+    let req = folder_request(r#""send""#, &token);
+    let (status, _, body) = h.dispatch_as_peer(file_test_peer(), req).await;
+    assert_eq!(status, StatusCode::CONFLICT);
+    assert!(body.contains("FOLDER_UNAVAILABLE"));
+    assert_eq!(calls.lock().unwrap().len(), 2);
+}
+
+#[tokio::test]
+async fn track1_panic_lock_blocks_router_and_launcher() {
+    use jisr::files::{FolderKind, OpenFolderError};
+    let (h, calls) = folder_harness();
+    let (token, _) = h.pair_temp_device();
+    h.security.trigger_panic_lock("track1");
+    for (body, kind) in [
+        (r#""drops""#, FolderKind::Drops),
+        (r#""send""#, FolderKind::Send),
+    ] {
+        let req = folder_request(body, &token);
+        let (status, _, response) = h.dispatch_as_peer(file_test_peer(), req).await;
+        assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE);
+        assert!(response.contains("PANIC_LOCKED"));
+        assert_eq!(h.files.open_folder(kind), Err(OpenFolderError::PanicLocked));
+    }
+    assert!(calls.lock().unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn track1_index_and_embedded_assets_follow_package_version() {
+    let h = TestHarness::new();
+    let version = env!("CARGO_PKG_VERSION");
+    let get = |uri: &str| {
+        Request::get(uri)
+            .header(header::HOST, "127.0.0.1:8765")
+            .body(Body::empty())
+            .unwrap()
+    };
+    for path in ["/", "/index.html", "/?view=pair"] {
+        let (status, headers, html) = h.dispatch_as_peer(file_test_peer(), get(path)).await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(
+            headers[header::CACHE_CONTROL],
+            "no-store, no-cache, must-revalidate"
+        );
+        assert!(html.contains(&format!(r#"name="jisr-version" content="{version}""#)));
+        assert!(html.contains(&format!(">v{version}</bdi>")));
+        assert!(!html.contains("__JISR_VERSION__"));
+        for asset in ["app.js", "styles.css", "manifest.json", "icon.svg"] {
+            assert!(html.contains(&format!(r#"/{asset}?v={version}""#)));
+        }
+    }
+    for asset in [
+        "app.js",
+        "styles.css",
+        "audio-worklet.js",
+        "manifest.json",
+        "icon.svg",
+    ] {
+        for uri in [format!("/{asset}"), format!("/{asset}?v={version}")] {
+            let (status, headers, data) = h.dispatch_as_peer(file_test_peer(), get(&uri)).await;
+            assert_eq!(status, StatusCode::OK);
+            assert_eq!(headers[header::CACHE_CONTROL], "no-cache");
+            if asset == "app.js" {
+                assert!(data.contains("/audio-worklet.js?v="));
+                assert!(!data.contains(r#"addModule("/audio-worklet.js")"#));
+            }
+        }
+    }
+    let (_, _, body) = h
+        .dispatch_as_peer(file_test_peer(), get("/api/v1/health"))
+        .await;
+    assert_eq!(
+        serde_json::from_str::<Value>(&body).unwrap()["data"]["version"],
+        version
+    );
+}
+
+#[tokio::test]
+async fn track1_download_progress_is_scoped_and_does_not_change_bytes() {
+    use jisr::files::FileWsEvent;
+    let h = TestHarness::new();
+    let (token, owner) = h.pair_temp_device();
+    let mut events = h.files.subscribe();
+    let bytes = "x".repeat(130_000);
+    fs::write(h.files.send_dir().join("sample.txt"), &bytes).unwrap();
+    let id = "1234567890abcdef1234567890abcdef";
+    let req = Request::get(format!("/api/v1/files/download/sample.txt?transfer={id}"))
+        .header(header::HOST, "127.0.0.1:8765")
+        .header(header::COOKIE, format!("jisr_session={token}"))
+        .body(Body::empty())
+        .unwrap();
+    let (status, _, body) = h.dispatch_as_peer(file_test_peer(), req).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(body, bytes);
+    let mut last = None;
+    while let Ok(event) = events.try_recv() {
+        assert!(serde_json::to_value(&event)
+            .unwrap()
+            .get("device_id")
+            .is_none());
+        if let FileWsEvent::DownloadProgress {
+            device_id,
+            transfer_id,
+            bytes_sent,
+            total_bytes,
+            aborted,
+        } = event
+        {
+            assert_eq!(device_id, owner);
+            assert_eq!(transfer_id, id);
+            assert_eq!(total_bytes, bytes.len() as u64);
+            assert!(!aborted);
+            last = Some(bytes_sent);
+        }
+    }
+    assert_eq!(last, Some(bytes.len() as u64));
+}

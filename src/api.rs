@@ -8,7 +8,9 @@ use crate::continuity::{
     ContinuityManager,
 };
 use crate::deck::{DeckConfig, DeckManager};
-use crate::files::{DownloadError, FileCageManager, FileWsEvent, UploadError};
+use crate::files::{
+    DownloadError, FileCageManager, FileWsEvent, FolderKind, OpenFolderError, UploadError,
+};
 use crate::input::{InputController, VoiceInputError};
 use crate::mcp::{McpDispatchOutcome, McpRuntime};
 use crate::mic_uplink::{list_uplink_devices, MicUplinkHub};
@@ -22,7 +24,7 @@ use crate::security::{
 use crate::telemetry::{KillError, TelemetryHub};
 use axum::body::{to_bytes, Body};
 use axum::extract::ws::{Message, WebSocket, WebSocketUpgrade};
-use axum::extract::{ConnectInfo, DefaultBodyLimit, Path, RawQuery, Request, State};
+use axum::extract::{ConnectInfo, DefaultBodyLimit, FromRequest, Path, RawQuery, Request, State};
 use axum::http::{header, HeaderMap, HeaderValue, Method, StatusCode};
 use axum::middleware::{self, Next};
 use axum::response::{Html, IntoResponse, Response};
@@ -33,9 +35,11 @@ use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::net::{IpAddr, SocketAddr};
 use std::sync::atomic::{AtomicBool, AtomicU16, Ordering};
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 use tokio::sync::{broadcast, watch};
 
+const APP_VERSION: &str = env!("CARGO_PKG_VERSION");
+const OPEN_FOLDER_PATH: &str = "/api/files/open-folder";
 const ASSET_INDEX_HTML: &str = include_str!("../web/index.html");
 const ASSET_STYLES_CSS: &str = include_str!("../web/styles.css");
 const ASSET_APP_JS: &str = include_str!("../web/app.js");
@@ -286,6 +290,7 @@ fn build_full_status(state: &AppState, is_local_console: bool) -> Value {
     let telemetry = state.telemetry.snapshot(lan_ip);
     let pomodoro = state.telemetry.get_pomodoro();
     json!({
+        "app_version": APP_VERSION,
         "timer": status.timer,
         "smart_guard": status.smart_guard,
         "awake_mode": status.awake_mode,
@@ -393,6 +398,10 @@ pub fn build_router(state: AppState) -> Router {
         .route("/api/v1/mic/selftest", post(post_mic_selftest))
         .route("/api/v1/files", get(get_files_list))
         .route(
+            OPEN_FOLDER_PATH,
+            post(post_open_folder).layer(DefaultBodyLimit::max(64)),
+        )
+        .route(
             "/api/v1/files/upload",
             post(post_files_upload).layer(DefaultBodyLimit::disable()),
         )
@@ -430,7 +439,14 @@ pub fn build_router(state: AppState) -> Router {
 // =============================================================================
 
 async fn security_headers_mw(req: Request, next: Next) -> Response {
-    let is_api = req.uri().path().starts_with("/api/");
+    let cache_policy = match req.uri().path() {
+        "/" | "/index.html" | "/pair" => Some("no-store, no-cache, must-revalidate"),
+        "/app.js" | "/audio-worklet.js" | "/styles.css" | "/manifest.json" | "/icon.svg" => {
+            Some("no-cache")
+        }
+        path if path.starts_with("/api/") => Some(HEADER_CACHE_NO_STORE),
+        _ => None,
+    };
     let mut resp = next.run(req).await;
     let headers = resp.headers_mut();
     headers.insert(
@@ -449,11 +465,8 @@ async fn security_headers_mw(req: Request, next: Next) -> Response {
         header::CONTENT_SECURITY_POLICY,
         HeaderValue::from_static(HEADER_CSP_POLICY),
     );
-    if is_api {
-        headers.insert(
-            header::CACHE_CONTROL,
-            HeaderValue::from_static(HEADER_CACHE_NO_STORE),
-        );
+    if let Some(policy) = cache_policy {
+        headers.insert(header::CACHE_CONTROL, HeaderValue::from_static(policy));
     }
     resp
 }
@@ -538,7 +551,7 @@ async fn host_origin_shield_mw(
     let path = req.uri().path();
     if is_mutating
         && path.starts_with("/api/")
-        && state.security.policy().auth.require_csrf_header
+        && (path == OPEN_FOLDER_PATH || state.security.policy().auth.require_csrf_header)
     {
         let csrf_ok = req
             .headers()
@@ -600,9 +613,11 @@ async fn panic_lock_gate_mw(
 // =============================================================================
 
 async fn serve_index() -> impl IntoResponse {
+    static HTML: OnceLock<String> = OnceLock::new();
     (
         [(header::CONTENT_TYPE, "text/html; charset=utf-8")],
-        ASSET_INDEX_HTML,
+        HTML.get_or_init(|| ASSET_INDEX_HTML.replace("__JISR_VERSION__", APP_VERSION))
+            .as_str(),
     )
 }
 
@@ -628,12 +643,15 @@ async fn serve_audio_worklet() -> impl IntoResponse {
 }
 
 async fn serve_manifest() -> impl IntoResponse {
+    static MANIFEST: OnceLock<String> = OnceLock::new();
     (
         [(
             header::CONTENT_TYPE,
             "application/manifest+json; charset=utf-8",
         )],
-        ASSET_MANIFEST_JSON,
+        MANIFEST
+            .get_or_init(|| ASSET_MANIFEST_JSON.replace("/icon.svg", &format!("/icon.svg?v={APP_VERSION}")))
+            .as_str(),
     )
 }
 
@@ -669,7 +687,7 @@ async fn serve_pair_page(
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>جِسر // ربط جهاز جديد (QR Pairing)</title>
-  <link rel="stylesheet" href="/styles.css" />
+  <link rel="stylesheet" href="/styles.css?v={APP_VERSION}" />
 </head>
 <body class="pair-standalone-body">
   <main class="card pair-standalone-card">
@@ -701,8 +719,8 @@ async fn get_health(State(state): State<AppState>) -> Response {
         StatusCode::OK,
         json!({
             "app": "jisr",
-            "version": "1.1.0",
-            "wave": "4B",
+            "version": APP_VERSION,
+            "wave": "5",
             "panic_locked": state.security.is_panic_locked()
         }),
     )
@@ -713,7 +731,7 @@ async fn get_schema() -> Response {
         StatusCode::OK,
         json!({
             "version": "v1",
-            "wave": "4B",
+            "wave": "5",
             "routes": [
                 "GET /api/v1/health",
                 "GET /api/v1/schema",
@@ -768,6 +786,7 @@ async fn get_schema() -> Response {
                 "POST /api/v1/mic/status",
                 "POST /api/v1/mic/selftest",
                 "GET /api/v1/files",
+                "POST /api/files/open-folder",
                 "POST /api/v1/files/upload",
                 "GET /api/v1/files/download/:name",
                 "GET /api/v1/net-bridge",
@@ -2298,6 +2317,44 @@ async fn post_mic_selftest(
     api_ok(StatusCode::OK, state.mic.selftest_device())
 }
 
+async fn post_open_folder(
+    State(state): State<AppState>,
+    ConnectInfo(peer): ConnectInfo<SocketAddr>,
+    req: Request,
+) -> Response {
+    if let Err(resp) = require_session_or_console(&state, peer.ip(), req.headers()) {
+        return resp;
+    }
+    if req.uri().query().is_some() {
+        return api_err(StatusCode::BAD_REQUEST, "INVALID_FOLDER", "الطلب لا يقبل معاملات إضافية.");
+    }
+    let kind = match Json::<FolderKind>::from_request(req, &state).await {
+        Ok(Json(kind)) => kind,
+        Err(rejection) => {
+            return api_err(rejection.status(), "INVALID_FOLDER", "اختار مجلد المستلم أو الإرسال فقط.");
+        }
+    };
+    let files = Arc::clone(&state.files);
+    match tokio::task::spawn_blocking(move || files.open_folder(kind)).await {
+        Ok(Ok(())) => api_ok(StatusCode::OK, json!({ "launched": true })),
+        Ok(Err(OpenFolderError::PanicLocked)) => api_err(
+            StatusCode::SERVICE_UNAVAILABLE,
+            "PANIC_LOCKED",
+            "فتح المجلدات متوقف بسبب القفل الطارئ.",
+        ),
+        Ok(Err(OpenFolderError::Unavailable)) => api_err(
+            StatusCode::CONFLICT,
+            "FOLDER_UNAVAILABLE",
+            "المجلد مش متاح أو مساره اتغيّر. راجع المجلد على الكمبيوتر.",
+        ),
+        Ok(Err(OpenFolderError::LaunchFailed)) | Err(_) => api_err(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "FOLDER_LAUNCH_FAILED",
+            "تعذّر فتح المجلد على الكمبيوتر.",
+        ),
+    }
+}
+
 async fn get_files_list(
     State(state): State<AppState>,
     ConnectInfo(peer_addr): ConnectInfo<SocketAddr>,
@@ -2394,13 +2451,18 @@ async fn get_files_download(
     ConnectInfo(peer_addr): ConnectInfo<SocketAddr>,
     headers: HeaderMap,
     Path(name): Path<String>,
+    RawQuery(query): RawQuery,
 ) -> Response {
-    if let Err(resp) = require_session_or_console(&state, peer_addr.ip(), &headers) {
-        return resp;
-    }
+    let caller = match require_session_or_console(&state, peer_addr.ip(), &headers) {
+        Ok(caller) => caller,
+        Err(resp) => return resp,
+    };
+    let tracking = extract_query_param(query.as_deref(), "transfer")
+        .filter(|id| id.len() == 32 && id.bytes().all(|b| b.is_ascii_hexdigit()))
+        .map(|id| (caller_id_of(&caller), id));
     match state
         .files
-        .handle_stream_download(&name, Some(peer_addr.ip()))
+        .stream_download(&name, Some(peer_addr.ip()), tracking)
         .await
     {
         Ok(resp) => resp,
@@ -2777,6 +2839,8 @@ async fn handle_ws_files(mut socket: WebSocket, state: AppState, device_id: Stri
             }
             res = files_rx.recv() => {
                 match res {
+                    Ok(FileWsEvent::DownloadProgress { device_id: owner, .. })
+                        if owner != device_id => continue,
                     Ok(ev) => {
                         if let Ok(text) = serde_json::to_string(&ev) {
                             if socket.send(Message::Text(text)).await.is_err() {

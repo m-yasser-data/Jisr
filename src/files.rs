@@ -16,10 +16,11 @@ use bytes::Bytes;
 use chrono::{DateTime, SecondsFormat, Utc};
 use futures_util::stream;
 use futures_util::StreamExt;
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use std::fs;
 use std::os::windows::fs::MetadataExt;
 use std::path::{Path, PathBuf};
+use std::process::Command;
 use std::sync::{Arc, Mutex};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::sync::broadcast;
@@ -56,6 +57,14 @@ pub enum FileWsEvent {
         drops: Vec<FileEntryInfo>,
         send: Vec<FileEntryInfo>,
     },
+    DownloadProgress {
+        #[serde(skip)]
+        device_id: String,
+        transfer_id: String,
+        bytes_sent: u64,
+        total_bytes: u64,
+        aborted: bool,
+    },
     UploadProgress {
         filename: String,
         bytes_written: u64,
@@ -72,6 +81,71 @@ pub enum FileWsEvent {
     Refresh,
 }
 
+// Only JSON strings are accepted, including when serde would otherwise accept
+// externally tagged objects for unit variants.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(try_from = "String")]
+pub enum FolderKind {
+    Drops,
+    Send,
+}
+
+impl TryFrom<String> for FolderKind {
+    type Error = &'static str;
+
+    fn try_from(value: String) -> Result<Self, Self::Error> {
+        match value.as_str() {
+            "drops" => Ok(Self::Drops),
+            "send" => Ok(Self::Send),
+            _ => Err("invalid folder kind"),
+        }
+    }
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub enum OpenFolderError {
+    PanicLocked,
+    Unavailable,
+    LaunchFailed,
+}
+
+type FolderLauncher = dyn Fn(&Path) -> std::io::Result<()> + Send + Sync;
+
+fn explorer_path(canonical_dir: &Path) -> PathBuf {
+    use std::ffi::OsString;
+    use std::os::windows::ffi::{OsStrExt, OsStringExt};
+
+    let wide: Vec<u16> = canonical_dir.as_os_str().encode_wide().collect();
+    let verbatim_prefix = [
+        b'\\' as u16,
+        b'\\' as u16,
+        b'?' as u16,
+        b'\\' as u16,
+    ];
+    if let Some(rest) = wide.strip_prefix(&verbatim_prefix) {
+        let is_unc = rest.len() >= 4
+            && (rest[0] == b'U' as u16 || rest[0] == b'u' as u16)
+            && (rest[1] == b'N' as u16 || rest[1] == b'n' as u16)
+            && (rest[2] == b'C' as u16 || rest[2] == b'c' as u16)
+            && rest[3] == b'\\' as u16;
+        if is_unc {
+            let mut normalized = Vec::with_capacity(rest.len());
+            normalized.extend_from_slice(&[b'\\' as u16, b'\\' as u16]);
+            normalized.extend_from_slice(&rest[4..]);
+            return PathBuf::from(OsString::from_wide(&normalized));
+        }
+        return PathBuf::from(OsString::from_wide(rest));
+    }
+    canonical_dir.to_path_buf()
+}
+
+fn launch_explorer(canonical_dir: &Path) -> std::io::Result<()> {
+    Command::new("explorer.exe")
+        .arg(explorer_path(canonical_dir))
+        .spawn()
+        .map(|_| ())
+}
+
 pub enum UploadError {
     BadFilename(String),
     PayloadTooLarge(String),
@@ -84,6 +158,45 @@ pub enum DownloadError {
     BadFilename(String),
     NotFound(String),
     IoError(String),
+}
+
+// Chrome saves directly to disk. Report server-side bytes only to the initiating
+// device, without broadcasting names or keeping a registry of active transfers.
+struct DownloadTracker {
+    tx: broadcast::Sender<FileWsEvent>,
+    device_id: String,
+    transfer_id: String,
+    sent: u64,
+    total: u64,
+    last_update: std::time::Instant,
+}
+
+impl DownloadTracker {
+    fn notify(&self, aborted: bool) {
+        let _ = self.tx.send(FileWsEvent::DownloadProgress {
+            device_id: self.device_id.clone(),
+            transfer_id: self.transfer_id.clone(),
+            bytes_sent: self.sent,
+            total_bytes: self.total,
+            aborted,
+        });
+    }
+
+    fn advance(&mut self, bytes: usize) {
+        self.sent += bytes as u64;
+        if self.sent == self.total || self.last_update.elapsed().as_millis() >= 150 {
+            self.notify(false);
+            self.last_update = std::time::Instant::now();
+        }
+    }
+}
+
+impl Drop for DownloadTracker {
+    fn drop(&mut self) {
+        if self.sent < self.total {
+            self.notify(true);
+        }
+    }
 }
 
 struct TempFileGuard {
@@ -114,6 +227,7 @@ impl Drop for TempFileGuard {
 
 pub struct FileCageManager {
     security: Arc<SecurityManager>,
+    folder_launcher: Box<FolderLauncher>,
     drops_dir: PathBuf,
     send_dir: PathBuf,
     events_tx: broadcast::Sender<FileWsEvent>,
@@ -132,17 +246,47 @@ impl FileCageManager {
     }
 
     pub fn new_in_dir(security: Arc<SecurityManager>, base_dir: &Path) -> Arc<Self> {
+        Self::with_folder_launcher(security, base_dir, launch_explorer)
+    }
+
+    pub fn with_folder_launcher(
+        security: Arc<SecurityManager>,
+        base_dir: &Path,
+        launcher: impl Fn(&Path) -> std::io::Result<()> + Send + Sync + 'static,
+    ) -> Arc<Self> {
         let drops_dir = ensure_canonical_folder(base_dir, "Jisr_Drops", security.data_dir());
         let send_dir = ensure_canonical_folder(base_dir, "Jisr_Send", security.data_dir());
         let (events_tx, _) = broadcast::channel(64);
 
         Arc::new(Self {
             security,
+            folder_launcher: Box::new(launcher),
             drops_dir,
             send_dir,
             events_tx,
             last_polled_snapshot: Mutex::new(None),
         })
+    }
+
+    pub fn open_folder(&self, kind: FolderKind) -> Result<(), OpenFolderError> {
+        if self.security.is_panic_locked() {
+            return Err(OpenFolderError::PanicLocked);
+        }
+        let (root, expected) = match kind {
+            FolderKind::Drops => (&self.drops_dir, "Jisr_Drops"),
+            FolderKind::Send => (&self.send_dir, "Jisr_Send"),
+        };
+        if root.file_name() != Some(expected.as_ref()) || !is_safe_root_dir(root) {
+            return Err(OpenFolderError::Unavailable);
+        }
+        let canonical_dir = fs::canonicalize(root).map_err(|_| OpenFolderError::Unavailable)?;
+        if &canonical_dir != root || !is_safe_root_dir(&canonical_dir) {
+            return Err(OpenFolderError::Unavailable);
+        }
+        self.security
+            .launch_folder_if_unlocked(|| (self.folder_launcher)(&canonical_dir))
+            .ok_or(OpenFolderError::PanicLocked)?
+            .map_err(|_| OpenFolderError::LaunchFailed)
     }
 
     pub fn drops_dir(&self) -> &Path {
@@ -224,7 +368,7 @@ impl FileCageManager {
 
         let canon_root = fs::canonicalize(&self.send_dir)
             .map_err(|e| format!("Send root unavailable: {e}"))?;
-        if !is_safe_root_dir(&canon_root) {
+        if canon_root != self.send_dir || !is_safe_root_dir(&canon_root) {
             return Err("Send root failed safety validation".to_string());
         }
 
@@ -329,7 +473,7 @@ impl FileCageManager {
 
         let canon_root = fs::canonicalize(&self.drops_dir)
             .map_err(|e| UploadError::IoError(format!("Drops root unavailable: {e}")))?;
-        if !is_safe_root_dir(&canon_root) {
+        if canon_root != self.drops_dir || !is_safe_root_dir(&canon_root) {
             return Err(UploadError::BadFilename(
                 "مجلد الاستقبال غير صالح أمنيًا.".to_string(),
             ));
@@ -509,12 +653,21 @@ impl FileCageManager {
         decoded_name: &str,
         peer_ip: Option<std::net::IpAddr>,
     ) -> Result<Response, DownloadError> {
+        self.stream_download(decoded_name, peer_ip, None).await
+    }
+
+    pub(crate) async fn stream_download(
+        &self,
+        decoded_name: &str,
+        peer_ip: Option<std::net::IpAddr>,
+        tracking: Option<(String, String)>,
+    ) -> Result<Response, DownloadError> {
         let safe_name = validate_safe_filename(decoded_name)
             .map_err(DownloadError::BadFilename)?;
 
         let canon_root = fs::canonicalize(&self.send_dir)
             .map_err(|e| DownloadError::IoError(format!("Send root unavailable: {e}")))?;
-        if !is_safe_root_dir(&canon_root) {
+        if canon_root != self.send_dir || !is_safe_root_dir(&canon_root) {
             return Err(DownloadError::BadFilename(
                 "مجلد الإرسال غير صالح أمنيًا.".to_string(),
             ));
@@ -563,9 +716,21 @@ impl FileCageManager {
         );
 
         let security_ref = Arc::clone(&self.security);
+        let tracker = tracking.map(|(device_id, transfer_id)| {
+            let progress = DownloadTracker {
+                tx: self.events_tx.clone(),
+                device_id,
+                transfer_id,
+                sent: 0,
+                total: file_len,
+                last_update: std::time::Instant::now(),
+            };
+            progress.notify(false);
+            progress
+        });
         let byte_stream = stream::unfold(
-            (file, security_ref, vec![0u8; STREAM_CHUNK_BYTES]),
-            |(mut f, sec, mut buf)| async move {
+            (file.take(file_len), security_ref, vec![0u8; STREAM_CHUNK_BYTES], tracker),
+            |(mut f, sec, mut buf, mut progress)| async move {
                 if sec.is_panic_locked() {
                     return None;
                 }
@@ -573,9 +738,12 @@ impl FileCageManager {
                     Ok(0) => None,
                     Ok(n) => {
                         let chunk = Bytes::copy_from_slice(&buf[..n]);
-                        Some((Ok::<Bytes, std::io::Error>(chunk), (f, sec, buf)))
+                        if let Some(tracker) = &mut progress {
+                            tracker.advance(n);
+                        }
+                        Some((Ok::<Bytes, std::io::Error>(chunk), (f, sec, buf, progress)))
                     }
-                    Err(e) => Some((Err(e), (f, sec, buf))),
+                    Err(e) => Some((Err(e), (f, sec, buf, progress))),
                 }
             },
         );
@@ -759,6 +927,9 @@ pub fn is_safe_entry_metadata(meta: &fs::Metadata, allow_symlinks: bool) -> bool
 }
 
 fn list_safe_entries(dir: &Path) -> Vec<FileEntryInfo> {
+    if !is_safe_root_dir(dir) {
+        return Vec::new();
+    }
     let Ok(read_dir) = fs::read_dir(dir) else {
         return Vec::new();
     };
@@ -802,17 +973,20 @@ fn metadata_modified_iso(meta: &fs::Metadata) -> String {
 }
 
 fn ensure_canonical_folder(primary_base: &Path, folder_name: &str, fallback_base: &Path) -> PathBuf {
-    let candidate = primary_base.join(folder_name);
-    if fs::create_dir_all(&candidate).is_ok() {
-        if let Ok(canon) = fs::canonicalize(&candidate) {
-            if is_safe_root_dir(&canon) {
+    for base in [primary_base, fallback_base] {
+        let candidate = base.join(folder_name);
+        // Inspect the original entry before canonicalization can hide a junction.
+        if fs::create_dir_all(&candidate).is_err() || !is_safe_root_dir(&candidate) {
+            continue;
+        }
+        if let (Ok(parent), Ok(canon)) = (fs::canonicalize(base), fs::canonicalize(&candidate)) {
+            if canon == parent.join(folder_name) && is_safe_root_dir(&canon) {
                 return canon;
             }
         }
     }
-    let fallback = fallback_base.join(folder_name);
-    let _ = fs::create_dir_all(&fallback);
-    fs::canonicalize(&fallback).unwrap_or(fallback)
+    // Never pin the target of a redirected fallback directory.
+    fallback_base.join(folder_name)
 }
 
 pub fn query_free_disk_bytes(dir: &Path) -> Result<u64, String> {

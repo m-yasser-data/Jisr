@@ -1,6 +1,8 @@
 (() => {
   "use strict";
 
+  const APP_VERSION = document.querySelector('meta[name="jisr-version"]').content;
+  const WORKLET_URL = `/audio-worklet.js?v=${encodeURIComponent(APP_VERSION)}`;
   const RING_CIRCUMFERENCE = 2 * Math.PI * 92; // 578.05
   const VIEW_META = {
     overview: {
@@ -259,6 +261,7 @@
     fileUploadName: $("fileUploadName"),
     fileUploadStatus: $("fileUploadStatus"),
     fileUploadBarFill: $("fileUploadBarFill"),
+    downloadTransfers: $("downloadTransfers"),
     filesDropsCount: $("filesDropsCount"),
     filesSendCount: $("filesSendCount"),
     filesDropsList: $("filesDropsList"),
@@ -502,6 +505,8 @@
   let micUplink = null;
 
   function showPanicOverlay() {
+    clearDownloadFeedback();
+    els.fileUploadProgressWrap.classList.add("hidden");
     els.panicOverlay.classList.remove("hidden");
     els.panicUnlockBtn.classList.toggle("hidden", !state.isLocalConsole);
     els.panicOverlayDesc.textContent = state.isLocalConsole
@@ -2469,7 +2474,7 @@
       try {
         if (canWorklet) {
           if (!this.workletLoaded) {
-            await ctx.audioWorklet.addModule("/audio-worklet.js");
+            await ctx.audioWorklet.addModule(WORKLET_URL);
             this.workletLoaded = true;
           }
           if (!this.playing) return;
@@ -3057,7 +3062,7 @@
           await this.ctx.resume();
         }
         if (!this.workletLoaded) {
-          await this.ctx.audioWorklet.addModule("/audio-worklet.js");
+          await this.ctx.audioWorklet.addModule(WORKLET_URL);
           this.workletLoaded = true;
         }
 
@@ -3176,7 +3181,7 @@
           }
           if (this.ctx.state === "suspended") await this.ctx.resume();
           if (!this.workletLoaded) {
-            await this.ctx.audioWorklet.addModule("/audio-worklet.js");
+            await this.ctx.audioWorklet.addModule(WORKLET_URL);
             this.workletLoaded = true;
           }
           const stream = await navigator.mediaDevices.getUserMedia({ audio: true, video: false });
@@ -3305,6 +3310,126 @@
     return `${(b / (1024 * 1024 * 1024)).toFixed(2)} GB`;
   }
 
+  const downloadFeedback = new Map();
+  let uploadHideTimer;
+
+  function clearDownloadFeedback() {
+    for (const entry of downloadFeedback.values()) clearTimeout(entry.timer);
+    downloadFeedback.clear();
+    els.downloadTransfers.replaceChildren();
+  }
+
+  function updateProgress(bar, status, loaded, total, finished = false) {
+    if (finished || total > 0) {
+      const pct = finished ? 100 : Math.min(99, Math.floor(loaded * 100 / total));
+      bar.value = pct;
+      status.textContent = `${pct}% · ${formatBytes(loaded)} / ${formatBytes(total)}`;
+    } else {
+      bar.removeAttribute("value");
+      status.textContent = formatBytes(loaded);
+    }
+  }
+
+  function finishDownload(id, message) {
+    const entry = downloadFeedback.get(id);
+    if (!entry) return;
+    clearTimeout(entry.timer);
+    downloadFeedback.delete(id);
+    entry.row.remove();
+    showToast(message);
+  }
+
+  function trackDownload(id, name) {
+    const row = document.createElement("div");
+    row.className = "transfer-progress";
+    row.innerHTML = `<div class="sidebar-status-row">
+        <strong>تنزيل · <bdi></bdi></strong><span dir="auto">جاري الاتصال…</span>
+      </div><progress max="100" aria-label="تقدّم إرسال الملف من الكمبيوتر"></progress>`;
+    row.querySelector("bdi").textContent = name;
+    els.downloadTransfers.append(row);
+    const entry = {
+      row, status: row.querySelector("span"), bar: row.querySelector("progress"),
+      timeout: () => finishDownload(id, "تابع حالة الملف في تنزيلات المتصفح."),
+    };
+    downloadFeedback.set(id, entry);
+    entry.timer = setTimeout(entry.timeout, 15000);
+  }
+
+  function onDownloadProgress(msg) {
+    const id = msg.transfer_id;
+    const entry = downloadFeedback.get(id);
+    if (!entry) return;
+    if (msg.aborted) {
+      finishDownload(id, "نقل الملف اتوقف. راجع الاتصال وحاول تاني.");
+      return;
+    }
+    const done = msg.bytes_sent === msg.total_bytes;
+    updateProgress(entry.bar, entry.status, msg.bytes_sent, msg.total_bytes, done);
+    clearTimeout(entry.timer);
+    if (done) {
+      downloadFeedback.delete(id);
+      entry.timer = setTimeout(() => entry.row.remove(), 2200);
+      showToast("الكمبيوتر خلّص إرسال الملف. راجع تنزيلات المتصفح.");
+    } else {
+      entry.timer = setTimeout(entry.timeout, 30000);
+    }
+  }
+
+  function downloadFile(name) {
+    if (state.panicLocked) return showToast("التنزيل متوقف بسبب القفل الطارئ.");
+    if (!state.authorized) return showToast("اربط الجهاز الأول عشان تنزّل الملف.");
+    const link = document.createElement("a");
+    link.href = `/api/v1/files/download/${encodeURIComponent(name)}`;
+    link.download = name;
+    if (state.filesWs?.readyState === WebSocket.OPEN) {
+      const id = Array.from(crypto.getRandomValues(new Uint8Array(16)),
+        (n) => n.toString(16).padStart(2, "0")).join("");
+      link.search = `?transfer=${id}`;
+      trackDownload(id, name);
+    } else {
+      showToast("تابع حالة الملف في تنزيلات المتصفح.");
+    }
+    document.body.append(link);
+    link.click();
+    link.remove();
+  }
+
+  async function openFolder(button) {
+    if (state.panicLocked) return showToast("فتح المجلدات متوقف بسبب القفل الطارئ.");
+    if (!state.authorized) return showToast("اربط الجهاز الأول عشان تفتح المجلد.");
+    const kind = button.dataset.folder;
+    const label = kind === "drops" ? "مجلد المستلم" : "مجلد الإرسال";
+    button.disabled = true;
+    try {
+      const result = await api("/api/files/open-folder", {
+        method: "POST", body: JSON.stringify(kind),
+      });
+      if (!result?.launched) throw new Error();
+      showToast(`تم إرسال طلب فتح ${label} على الكمبيوتر.`);
+    } catch (err) {
+      if (state.panicLocked) showToast("فتح المجلدات متوقف بسبب القفل الطارئ.");
+      else if (!state.authorized) showToast("انتهت الجلسة. اربط الجهاز تاني.");
+      else if (err.code === "FOLDER_UNAVAILABLE") showToast(err.message);
+      else showToast(`تعذّر فتح ${label}. راجع اتصال الكمبيوتر وحاول تاني.`);
+    } finally {
+      button.disabled = false;
+    }
+  }
+
+  document.querySelectorAll("#filesCard [data-folder]").forEach((button) => {
+    button.addEventListener("click", () => openFolder(button));
+  });
+
+  function fileDetails(file) {
+    const date = (file.modified_at || "").slice(0, 16).replace("T", " ");
+    return escapeHtml(formatBytes(file.size_bytes) + (date ? ` · ${date}` : ""));
+  }
+
+  function fileType(name) {
+    const ext = /\.([a-z0-9]{1,8})$/i.exec(name);
+    return ext ? ext[1].toUpperCase() : "ملف";
+  }
+
   function renderFilesSnapshot(snap) {
     if (!snap) return;
     const prev = state.filesSnapshot || {};
@@ -3318,7 +3443,7 @@
 
     const cur = state.filesSnapshot;
     if (els.filesDiskMeta) {
-      els.filesDiskMeta.textContent = `متاح: ${Number(cur.free_disk_gb).toFixed(1)} GB (حد ${cur.min_free_disk_gb} GB)`;
+      els.filesDiskMeta.textContent = `متاح: \u2066${Number(cur.free_disk_gb).toFixed(1)} GB\u2069 (حد \u2066${cur.min_free_disk_gb} GB\u2069)`;
     }
     if (els.filesMaxMb) {
       els.filesMaxMb.textContent = String(cur.max_upload_mb);
@@ -3343,8 +3468,8 @@
             (f) => `
             <div class="device-row">
               <div style="min-width: 0;">
-                <strong class="mono">${escapeHtml(f.name)}</strong>
-                <div class="card-sub mono">${escapeHtml(formatBytes(f.size_bytes))} • ${escapeHtml((f.modified_at || "").slice(0, 16).replace("T", " "))}</div>
+                <strong class="file-name"><bdi>${escapeHtml(f.name)}</bdi></strong>
+                <div class="card-sub mono" dir="ltr">${fileDetails(f)}</div>
               </div>
               <span class="badge">في Jisr_Drops</span>
             </div>`
@@ -3361,18 +3486,20 @@
           "devices"
         );
       } else {
-        els.filesSendList.innerHTML = cur.send
-          .map(
-            (f) => `
-            <div class="device-row">
-              <div style="min-width: 0;">
-                <strong class="mono">${escapeHtml(f.name)}</strong>
-                <div class="card-sub mono">${escapeHtml(formatBytes(f.size_bytes))} • ${escapeHtml((f.modified_at || "").slice(0, 16).replace("T", " "))}</div>
-              </div>
-              <a href="/api/v1/files/download/${encodeURIComponent(f.name)}" download="${escapeHtml(f.name)}" class="btn btn-selected btn-compact">تحميل</a>
-            </div>`
-          )
-          .join("");
+        els.filesSendList.innerHTML = cur.send.map((f) => `
+          <div class="device-row send-file">
+            <bdi class="file-type mono" dir="auto">${fileType(f.name)}</bdi>
+            <div class="file-info">
+              <strong class="file-name"><bdi>${escapeHtml(f.name)}</bdi></strong>
+              <div class="card-sub mono" dir="ltr">${fileDetails(f)}</div>
+            </div>
+            <button type="button" class="btn btn-selected" aria-label="تنزيل ${escapeHtml(f.name)}">
+              <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4"/></svg>تنزيل
+            </button>
+          </div>`).join("");
+        els.filesSendList.querySelectorAll("button").forEach((btn, i) => {
+          btn.addEventListener("click", () => downloadFile(cur.send[i].name));
+        });
       }
     }
   }
@@ -3394,11 +3521,12 @@
       return;
     }
 
+    if (state.localUploadActive) return showToast("استنى لحد ما الرفع الحالي يخلص.");
+    clearTimeout(uploadHideTimer);
     state.localUploadActive = true;
     els.fileUploadProgressWrap.classList.remove("hidden");
     els.fileUploadName.textContent = file.name;
-    els.fileUploadStatus.textContent = "0%";
-    els.fileUploadBarFill.style.width = "0%";
+    updateProgress(els.fileUploadBarFill, els.fileUploadStatus, 0, file.size);
 
     const xhr = new XMLHttpRequest();
     xhr.open("POST", "/api/v1/files/upload");
@@ -3407,13 +3535,7 @@
     xhr.setRequestHeader("X-File-Name", encodeURIComponent(file.name));
 
     xhr.upload.onprogress = (ev) => {
-      if (ev.lengthComputable && ev.total > 0) {
-        const pct = Math.min(100, Math.round((ev.loaded / ev.total) * 100));
-        els.fileUploadStatus.textContent = `${pct}% (${formatBytes(ev.loaded)})`;
-        els.fileUploadBarFill.style.width = `${pct}%`;
-      } else {
-        els.fileUploadStatus.textContent = formatBytes(ev.loaded);
-      }
+      updateProgress(els.fileUploadBarFill, els.fileUploadStatus, ev.loaded, ev.total || file.size);
     };
 
     xhr.onload = () => {
@@ -3435,16 +3557,15 @@
         showPanicOverlay();
       }
 
-      if (xhr.status >= 200 && xhr.status < 300 && (!parsed || parsed.ok !== false)) {
-        els.fileUploadBarFill.style.width = "100%";
-        els.fileUploadStatus.textContent = "100%";
+      if (xhr.status >= 200 && xhr.status < 300 && parsed?.ok === true) {
+        updateProgress(els.fileUploadBarFill, els.fileUploadStatus, file.size, file.size, true);
         if (payload && payload.snapshot) {
           renderFilesSnapshot(payload.snapshot);
         } else {
           refreshFilesList();
         }
         showToast(`اترفع الملف (${file.name}) بنجاح`);
-        setTimeout(() => {
+        uploadHideTimer = setTimeout(() => {
           if (!state.localUploadActive) {
             els.fileUploadProgressWrap.classList.add("hidden");
           }
@@ -3455,7 +3576,7 @@
       }
     };
 
-    xhr.onerror = () => {
+    xhr.onabort = xhr.onerror = () => {
       state.localUploadActive = false;
       els.fileUploadProgressWrap.classList.add("hidden");
       showToast("حصل خطأ في الشبكة أثناء رفع الملف");
@@ -3479,20 +3600,19 @@
           if (!msg || typeof msg !== "object") return;
           if (msg.type === "snapshot") {
             renderFilesSnapshot({ drops: msg.drops, send: msg.send });
+          } else if (msg.type === "download_progress") {
+            onDownloadProgress(msg);
           } else if (msg.type === "upload_progress" && !state.localUploadActive) {
+            clearTimeout(uploadHideTimer);
             els.fileUploadProgressWrap.classList.remove("hidden");
             els.fileUploadName.textContent = msg.filename || "--";
-            const pct = msg.total_bytes
-              ? Math.min(100, Math.round((msg.bytes_written / msg.total_bytes) * 100))
-              : 0;
-            els.fileUploadStatus.textContent = msg.total_bytes ? `${pct}%` : formatBytes(msg.bytes_written);
-            els.fileUploadBarFill.style.width = `${pct}%`;
+            updateProgress(els.fileUploadBarFill, els.fileUploadStatus, msg.bytes_written, msg.total_bytes);
           } else if (msg.type === "upload_complete") {
             if (!state.localUploadActive) {
               els.fileUploadProgressWrap.classList.add("hidden");
             }
             refreshFilesList();
-          } else if (msg.type === "upload_aborted") {
+          } else if (msg.type === "upload_aborted" && !state.localUploadActive) {
             els.fileUploadProgressWrap.classList.add("hidden");
             if (msg.reason) showToast(msg.reason);
           } else if (msg.type === "refresh") {
@@ -3503,7 +3623,12 @@
         }
       };
       ws.onclose = () => {
-        if (state.filesWs === ws) state.filesWs = null;
+        if (state.filesWs === ws) {
+          state.filesWs = null;
+          if (downloadFeedback.size) showToast("المتابعة اتقطعت. راجع تنزيلات المتصفح.");
+          clearDownloadFeedback();
+          if (!state.localUploadActive) els.fileUploadProgressWrap.classList.add("hidden");
+        }
         clearTimeout(filesWsReconnectTimer);
         if (state.authorized && !state.panicLocked && state.view === "continuity") {
           filesWsReconnectTimer = setTimeout(connectFilesWs, 3000);
@@ -3534,12 +3659,6 @@
   if (els.fileDropzone) {
     els.fileDropzone.addEventListener("click", () => {
       if (els.filePickerInput) els.filePickerInput.click();
-    });
-    els.fileDropzone.addEventListener("keydown", (e) => {
-      if (e.key === "Enter" || e.key === " ") {
-        e.preventDefault();
-        if (els.filePickerInput) els.filePickerInput.click();
-      }
     });
     els.fileDropzone.addEventListener("dragover", (e) => {
       e.preventDefault();
@@ -3918,6 +4037,17 @@
     if (!state.authorized || state.panicLocked) return;
     try {
       const data = await api("/api/v1/status");
+      // A suspended PWA can outlive its server. Reuse the normal status poll.
+      if (data?.app_version && data.app_version !== APP_VERSION &&
+          !state.localUploadActive && !downloadFeedback.size &&
+          els.scratchpadInput.value === state.scratchpadContent) {
+        const next = new URL(location.href);
+        next.searchParams.set("v", data.app_version);
+        if (next.href !== location.href) {
+          location.replace(next.href);
+          return;
+        }
+      }
       els.pairOverlay.classList.add("hidden");
       applyStatusPayload(data);
     } catch (err) {
@@ -4166,14 +4296,7 @@
       items.push({
         label: `تحميل ملف: ${f.name} (${formatBytes(f.size_bytes)})`,
         tag: "ملف",
-        run: () => {
-          const a = document.createElement("a");
-          a.href = `/api/v1/files/download/${encodeURIComponent(f.name)}`;
-          a.download = f.name;
-          document.body.appendChild(a);
-          a.click();
-          a.remove();
-        },
+        run: () => downloadFile(f.name),
       });
     });
 

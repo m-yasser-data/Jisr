@@ -562,6 +562,7 @@ pub struct SecurityManager {
     ws_tickets: Mutex<Vec<WsTicket>>,
     rate_limits: Mutex<HashMap<IpAddr, IpAttemptState>>,
     audit_ring: Mutex<VecDeque<String>>,
+    folder_launch_gate: Mutex<()>,
     panic_locked: AtomicBool,
     panic_tx: broadcast::Sender<()>,
     revoke_tx: broadcast::Sender<Option<String>>,
@@ -609,6 +610,7 @@ impl SecurityManager {
             ws_tickets: Mutex::new(Vec::new()),
             rate_limits: Mutex::new(HashMap::new()),
             audit_ring: Mutex::new(VecDeque::with_capacity(MAX_AUDIT_RING_LINES)),
+            folder_launch_gate: Mutex::new(()),
             panic_locked: AtomicBool::new(false),
             panic_tx,
             revoke_tx,
@@ -1610,7 +1612,10 @@ impl SecurityManager {
     // -------------------------------------------------------------------------
 
     pub fn trigger_panic_lock(&self, actor: &str) {
-        self.panic_locked.store(true, Ordering::SeqCst);
+        {
+            let _gate = self.folder_launch_gate.lock().unwrap_or_else(|e| e.into_inner());
+            self.panic_locked.store(true, Ordering::SeqCst);
+        }
 
         if let Ok(mut guard) = self.pairing_code.lock() {
             if let Some(active) = guard.as_mut() {
@@ -1648,6 +1653,16 @@ impl SecurityManager {
             None,
             &format!("actor={actor}"),
         );
+    }
+
+    // Serialize only the final lock check and process creation with Panic Lock.
+    // Filesystem lookups and waiting for Explorer must stay outside this section.
+    pub(crate) fn launch_folder_if_unlocked(
+        &self,
+        launch: impl FnOnce() -> std::io::Result<()>,
+    ) -> Option<std::io::Result<()>> {
+        let _gate = self.folder_launch_gate.lock().ok()?;
+        (!self.is_panic_locked()).then(launch)
     }
 
     pub fn is_panic_locked(&self) -> bool {
