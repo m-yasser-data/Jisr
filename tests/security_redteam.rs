@@ -2478,6 +2478,56 @@ async fn track2a1_ai_provider_secrets_access_and_ssrf() {
 }
 
 #[tokio::test]
+async fn wave5_track2b_readiness_requires_session_respects_panic_lock_and_redacts_keys() {
+    use jisr::ai_brain::AiProviderDraft;
+
+    let h = TestHarness::new();
+    h.ai_brain.set_ai_provider_path_for_test(h.temp_dir.join("readiness_ai_providers.json"));
+    let secret = "readiness-test-api-key-must-never-be-returned";
+    h.ai_brain.update_ai_providers(
+        vec![AiProviderDraft {
+            id: Some("readiness-secret-test".to_string()),
+            name: "Readiness Secret Provider".to_string(),
+            endpoint: "https://provider.example/v1/chat/completions".to_string(),
+            model: "readiness-test-model".to_string(),
+            api_key: Some(secret.to_string()),
+            clear_key: false,
+            preset: false,
+        }],
+        Some("readiness-secret-test".to_string()),
+        None,
+    ).expect("configure fake provider for readiness redaction test");
+
+    let unauthenticated = Request::get("/api/v1/readiness")
+        .header(header::HOST, "127.0.0.1:8765")
+        .body(Body::empty()).unwrap();
+    let (status, _, _) = h.dispatch_as_peer(file_test_peer(), unauthenticated).await;
+    assert_eq!(status, StatusCode::UNAUTHORIZED);
+
+    let (token, _) = h.pair_temp_device();
+    let authenticated = Request::get("/api/v1/readiness")
+        .header(header::HOST, "127.0.0.1:8765")
+        .header(header::COOKIE, format!("jisr_session={token}"))
+        .body(Body::empty()).unwrap();
+    let (status, _, body) = h.dispatch_as_peer(file_test_peer(), authenticated).await;
+    assert_eq!(status, StatusCode::OK, "body={body}");
+    assert!(!body.contains(secret), "readiness must never expose an API key");
+    let payload: Value = serde_json::from_str(&body).expect("readiness JSON");
+    assert_eq!(payload["data"]["assistant"]["configured"], true);
+    assert_eq!(payload["data"]["assistant"]["provider"], "Readiness Secret Provider");
+    assert_eq!(payload["data"]["assistant"]["model"], "readiness-test-model");
+
+    h.security.trigger_panic_lock("readiness-redteam");
+    let locked = Request::get("/api/v1/readiness")
+        .header(header::HOST, "127.0.0.1:8765")
+        .header(header::COOKIE, format!("jisr_session={token}"))
+        .body(Body::empty()).unwrap();
+    let (status, _, body) = h.dispatch_as_peer(file_test_peer(), locked).await;
+    assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE);
+    assert!(body.contains("PANIC_LOCKED"));
+}
+
+#[tokio::test]
 async fn track1_download_progress_is_scoped_and_does_not_change_bytes() {
     use jisr::files::FileWsEvent;
     let h = TestHarness::new();

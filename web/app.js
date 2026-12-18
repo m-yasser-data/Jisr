@@ -113,6 +113,7 @@
       blocked_secrets_count: 0,
     },
     voiceCursorLang: "ar-EG",
+    readinessPort: 0,
   };
 
   const $ = (id) => document.getElementById(id);
@@ -371,6 +372,17 @@
     downloadAiPdfBtn: $("downloadAiPdfBtn"),
     downloadPdfBtn: $("downloadPdfBtn"),
     historyContainer: $("historyContainer"),
+    readinessRefreshBtn: $("readinessRefreshBtn"),
+    readinessConnectionBadge: $("readinessConnectionBadge"),
+    readinessConnectionDetail: $("readinessConnectionDetail"),
+    readinessMicBadge: $("readinessMicBadge"),
+    readinessMicDetail: $("readinessMicDetail"),
+    readinessMicSteps: $("readinessMicSteps"),
+    readinessAiBadge: $("readinessAiBadge"),
+    readinessAiDetail: $("readinessAiDetail"),
+    readinessRuntimeDetail: $("readinessRuntimeDetail"),
+    copyReadinessUsbBtn: $("copyReadinessUsbBtn"),
+    copyReadinessFirewallBtn: $("copyReadinessFirewallBtn"),
 
     // Overlays & Toast
     eyeOverlay: $("eyeOverlay"),
@@ -5267,6 +5279,100 @@
   // Auth Bootstrap (`#console=`, `#pair=`, `?view=pair`)
   // =========================================================================
 
+  function setReadinessBadge(element, label, status) {
+    element.className = "badge";
+    if (status === "ready") element.classList.add("badge-ok");
+    if (status === "warning") element.classList.add("readiness-state-warning");
+    if (status === "missing") element.classList.add("readiness-state-missing");
+    element.textContent = label;
+  }
+
+  async function copyReadinessCommand(command) {
+    try {
+      if (navigator.clipboard && window.isSecureContext) {
+        await navigator.clipboard.writeText(command);
+      } else {
+        const field = document.createElement("textarea");
+        field.value = command;
+        field.setAttribute("readonly", "");
+        field.style.position = "fixed";
+        field.style.opacity = "0";
+        document.body.appendChild(field);
+        field.select();
+        const copied = document.execCommand("copy");
+        field.remove();
+        if (!copied) throw new Error("المتصفح منع النسخ");
+      }
+      showToast("اتنسخ الأمر");
+    } catch (err) {
+      showToast(`مقدرناش ننسخ الأمر: ${err.message}`);
+    }
+  }
+
+  async function refreshSystemReadiness() {
+    if (els.readinessRefreshBtn) els.readinessRefreshBtn.disabled = true;
+    try {
+      const readiness = await api("/api/v1/readiness");
+      const connection = readiness.connection || {};
+      const browserSecure = window.isSecureContext === true;
+      const https = window.location.protocol === "https:";
+      const secureMicContext = browserSecure && (connection.is_loopback || https);
+      state.readinessPort = Number(readiness.active_port) || 0;
+
+      if (secureMicContext) {
+        setReadinessBadge(els.readinessConnectionBadge, "جاهز — USB أو HTTPS", "ready");
+        els.readinessConnectionDetail.textContent = "المتصفح والاتصال يسمحان باستخدام المايك والإملاء الصوتي.";
+      } else {
+        setReadinessBadge(els.readinessConnectionBadge, "تنبيه — المايك والإملاء غير متاحين", "warning");
+        els.readinessConnectionDetail.textContent = connection.kind === "lan_http"
+          ? "الميكروفون والإملاء المباشر يحتاجان USB/localhost أو HTTPS. الاتصال الحالي HTTP عبر LAN؛ وضع كيبورد التابلت شغّال عادي."
+          : "المتصفح لا يعتبر الاتصال سياقًا آمنًا للمايك والإملاء المباشر؛ استخدم USB/localhost أو HTTPS. وضع كيبورد التابلت شغّال عادي.";
+      }
+
+      const microphone = readiness.microphone || {};
+      if (microphone.vb_cable_detected) {
+        setReadinessBadge(els.readinessMicBadge, "جاهز — VB-Cable موجود", "ready");
+        els.readinessMicDetail.textContent = `الجهاز: ${microphone.device_name || "CABLE Input"}`;
+        els.readinessMicSteps.classList.add("hidden");
+      } else {
+        setReadinessBadge(els.readinessMicBadge, "ناقص — VB-Cable", "missing");
+        els.readinessMicDetail.textContent = "مش لاقيين تعريف VB-Cable ضمن أجهزة الصوت.";
+        els.readinessMicSteps.classList.remove("hidden");
+      }
+
+      const assistant = readiness.assistant || {};
+      if (assistant.configured) {
+        setReadinessBadge(els.readinessAiBadge, "المساعد مهيأ", "ready");
+        const fallback = assistant.fallback_configured ? "الاحتياطي: موجود" : "الاحتياطي: غير مضبوط";
+        els.readinessAiDetail.textContent = `${assistant.provider || "مزود غير معروف"} — ${assistant.model || "موديل غير محدد"} · ${fallback}`;
+      } else {
+        setReadinessBadge(els.readinessAiBadge, "أوفلاين", "missing");
+        els.readinessAiDetail.textContent = "مافيش مزود أساسي مُهيأ؛ المساعد الخارجي غير متاح.";
+      }
+
+      els.readinessRuntimeDetail.textContent = `البورت النشط: ${state.readinessPort} · Panic Lock: ${readiness.panic_locked ? "مفعّل" : "غير مفعّل"}`;
+    } catch (err) {
+      setReadinessBadge(els.readinessConnectionBadge, "تعذر الفحص", "missing");
+      els.readinessConnectionDetail.textContent = err.message;
+    } finally {
+      if (els.readinessRefreshBtn) els.readinessRefreshBtn.disabled = false;
+    }
+  }
+
+  function bindReadinessControls() {
+    els.readinessRefreshBtn.addEventListener("click", refreshSystemReadiness);
+    els.copyReadinessUsbBtn.addEventListener("click", () => {
+      const port = state.readinessPort;
+      if (!port) return showToast("أعد فحص الجاهزية لمعرفة البورت النشط");
+      copyReadinessCommand(`adb reverse tcp:${port} tcp:${port}`);
+    });
+    els.copyReadinessFirewallBtn.addEventListener("click", () => {
+      const port = state.readinessPort;
+      if (!port) return showToast("أعد فحص الجاهزية لمعرفة البورت النشط");
+      copyReadinessCommand(`netsh advfirewall firewall add rule name="Jisr" dir=in action=allow protocol=TCP localport=${port} profile=private`);
+    });
+  }
+
   async function bootstrapStatus() {
     try {
       const auth = await api("/api/v1/auth/status", { skipAuthModal: true });
@@ -5297,6 +5403,7 @@
         refreshAudioStatus(),
         micUplink ? micUplink.refreshStatus() : Promise.resolve(),
         refreshNetBridgeStatus(),
+        refreshSystemReadiness(),
       ]);
       refreshPreview();
       connectTelemetryWs();
@@ -5314,6 +5421,7 @@
   }
 
   async function initBoot() {
+    bindReadinessControls();
     const params = new URLSearchParams(window.location.search);
     const wantPairView = params.get("view") === "pair";
     const hash = window.location.hash || "";

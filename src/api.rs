@@ -345,6 +345,7 @@ pub fn build_router(state: AppState) -> Router {
         .route("/api/v1/settings/autostart", post(post_settings_autostart))
         // Power & Continuity
         .route("/api/v1/status", get(get_status))
+        .route("/api/v1/readiness", get(get_readiness))
         .route("/api/v1/power/challenge", post(post_power_challenge))
         .route("/api/v1/power/preview", post(post_power_preview))
         .route("/api/v1/power/schedule", post(post_power_schedule))
@@ -753,6 +754,7 @@ async fn get_schema() -> Response {
                 "POST /api/v1/settings/lan",
                 "POST /api/v1/settings/autostart",
                 "GET /api/v1/status",
+                "GET /api/v1/readiness",
                 "POST /api/v1/power/challenge",
                 "POST /api/v1/power/preview",
                 "POST /api/v1/power/schedule",
@@ -1148,6 +1150,60 @@ async fn get_status(
     };
     let is_local = matches!(caller, CallerAuth::LocalConsole);
     api_ok(StatusCode::OK, build_full_status(&state, is_local))
+}
+
+async fn get_readiness(
+    State(state): State<AppState>,
+    ConnectInfo(peer_addr): ConnectInfo<SocketAddr>,
+    headers: HeaderMap,
+) -> Response {
+    if let Err(resp) = require_session_or_console(&state, peer_addr.ip(), &headers) {
+        return resp;
+    }
+
+    let (devices, _) = list_uplink_devices();
+    let virtual_mic = devices.into_iter().find(|device| {
+        let name = device.name.to_ascii_lowercase();
+        name.contains("vb-cable") || name.contains("cable input")
+    });
+    let (providers, primary_id, fallback_id) = state.ai_brain.ai_provider_summaries();
+    let primary = primary_id
+        .as_ref()
+        .and_then(|id| providers.iter().find(|provider| &provider.id == id));
+    let fallback_configured = fallback_id
+        .as_ref()
+        .is_some_and(|id| providers.iter().any(|provider| &provider.id == id));
+    let ai_configured = primary.is_some_and(|provider| {
+        provider.has_key
+            || reqwest::Url::parse(&provider.endpoint)
+                .ok()
+                .and_then(|endpoint| endpoint.host_str().map(|host| host.to_ascii_lowercase()))
+                .is_some_and(|host| host == "localhost" || host == "127.0.0.1" || host == "::1")
+    });
+    let is_loopback = peer_addr.ip().is_loopback();
+
+    api_ok(
+        StatusCode::OK,
+        json!({
+            "connection": {
+                "kind": if is_loopback { "loopback_usb" } else { "lan_http" },
+                "is_loopback": is_loopback,
+                "transport": "http"
+            },
+            "microphone": {
+                "vb_cable_detected": virtual_mic.is_some(),
+                "device_name": virtual_mic.map(|device| device.name)
+            },
+            "assistant": {
+                "configured": ai_configured,
+                "provider": primary.map(|provider| provider.name.as_str()),
+                "model": primary.map(|provider| provider.model.as_str()),
+                "fallback_configured": fallback_configured
+            },
+            "active_port": state.tray_flags.http_port.load(Ordering::SeqCst),
+            "panic_locked": state.security.is_panic_locked()
+        }),
+    )
 }
 
 fn caller_id_of(caller: &CallerAuth) -> String {

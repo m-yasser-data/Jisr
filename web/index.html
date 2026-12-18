@@ -291,6 +291,36 @@
             </button>
           </div>
 
+          <section id="systemReadinessCard" class="card" aria-labelledby="systemReadinessTitle">
+            <div class="card-header">
+              <div>
+                <h2 id="systemReadinessTitle" class="card-title">جاهزية النظام</h2>
+                <p class="card-sub">فحص الاتصال والمايك والمساعد الذكي على الجهاز ده</p>
+              </div>
+              <button id="readinessRefreshBtn" type="button" class="btn btn-secondary btn-compact">إعادة الفحص</button>
+            </div>
+            <div class="stack-col" aria-live="polite">
+              <div>
+                <span id="readinessConnectionBadge" class="badge">جاري الفحص</span>
+                <p id="readinessConnectionDetail" class="card-sub">بنراجع أمان الاتصال للمايك والإملاء الصوتي.</p>
+              </div>
+              <div>
+                <span id="readinessMicBadge" class="badge">جاري الفحص</span>
+                <p id="readinessMicDetail" class="card-sub">بنبحث عن تعريف VB-Cable.</p>
+                <p id="readinessMicSteps" class="inline-alert is-warning hidden" role="note">لتثبيته مجانًا: نزّل VB-CABLE من موقع VB-Audio الرسمي، شغّل Setup كمسؤول، ثبّت التعريف ثم أعد تشغيل ويندوز وتأكد من ظهور CABLE Input.</p>
+              </div>
+              <div>
+                <span id="readinessAiBadge" class="badge">جاري الفحص</span>
+                <p id="readinessAiDetail" class="card-sub">بنراجع إعدادات المساعد والاحتياطي.</p>
+              </div>
+              <p id="readinessRuntimeDetail" class="card-sub mono"></p>
+              <div class="inline-form">
+                <button id="copyReadinessUsbBtn" type="button" class="btn btn-secondary">نسخ أمر USB</button>
+                <button id="copyReadinessFirewallBtn" type="button" class="btn btn-secondary">نسخ أمر الفايروول للشبكة الخاصة</button>
+              </div>
+            </div>
+          </section>
+
           <!-- Zero-Knowledge AI Orchestrator + ar-EG Voice Bar -->
           <div class="card ai-bar-card">
             <div class="card-header" style="margin-block-end: 10px;">

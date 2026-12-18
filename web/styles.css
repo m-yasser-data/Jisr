@@ -1685,6 +1685,18 @@ details[open] > .collapsible-summary .collapsible-chevron {
   color: var(--ok);
 }
 
+.readiness-state-warning {
+  background-color: #FEF3C7;
+  border-color: #F59E0B;
+  color: #92400E;
+}
+
+.readiness-state-missing {
+  background-color: var(--danger-bg);
+  border-color: var(--danger-border);
+  color: var(--danger);
+}
+
 .heatmap-grid {
   display: grid;
   grid-template-columns: repeat(7, minmax(0, 1fr));
