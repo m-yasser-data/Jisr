@@ -9,6 +9,8 @@ config.json
 config/devices.json
 config/state.json
 config/pomodoro.json
+config/ai_providers.json
+ai_providers.json
 config/tls/
 logs/
 _backup_miqat_legacy/

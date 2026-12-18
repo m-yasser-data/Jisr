@@ -224,6 +224,185 @@ struct LlmParsedPayload {
     reply_ar: Option<String>,
 }
 
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
+struct StoredAiProvider {
+    id: String,
+    name: String,
+    endpoint: String,
+    model: String,
+    #[serde(default)]
+    api_key: String,
+    #[serde(default)]
+    preset: bool,
+}
+
+#[derive(Default, serde::Serialize, serde::Deserialize)]
+struct StoredAiProviderState {
+    providers: Vec<StoredAiProvider>,
+    primary_id: Option<String>,
+    fallback_id: Option<String>,
+}
+
+#[derive(Clone, Debug, serde::Serialize)]
+pub struct AiProviderSummary {
+    pub id: String,
+    pub name: String,
+    pub endpoint: String,
+    pub model: String,
+    pub has_key: bool,
+    pub preset: bool,
+}
+
+#[derive(Clone, Debug, serde::Deserialize)]
+pub struct AiProviderDraft {
+    pub id: Option<String>,
+    pub name: String,
+    pub endpoint: String,
+    pub model: String,
+    #[serde(default)]
+    pub api_key: Option<String>,
+    #[serde(default)]
+    pub clear_key: bool,
+    #[serde(default)]
+    pub preset: bool,
+}
+
+#[derive(Default)]
+pub struct AiProviderManager {
+    state: Mutex<StoredAiProviderState>,
+    path: Mutex<std::path::PathBuf>,
+}
+
+impl AiProviderManager {
+    fn new() -> Self {
+        let path = std::env::current_exe()
+            .ok()
+            .and_then(|exe| exe.parent().map(|dir| dir.join("config").join("ai_providers.json")))
+            .unwrap_or_else(|| std::env::current_dir().unwrap_or_default().join("config").join("ai_providers.json"));
+        let mut state = std::fs::read(&path)
+            .ok()
+            .and_then(|bytes| serde_json::from_slice::<StoredAiProviderState>(&bytes).ok())
+            .unwrap_or_else(|| StoredAiProviderState {
+                providers: Self::presets(),
+                primary_id: None,
+                fallback_id: None,
+            });
+        state.providers.retain(|provider| Self::validate_endpoint(&provider.endpoint).is_ok());
+        if state.primary_id.as_ref().is_some_and(|id| !state.providers.iter().any(|p| &p.id == id)) {
+            state.primary_id = None;
+        }
+        if state.fallback_id.as_ref().is_some_and(|id| !state.providers.iter().any(|p| &p.id == id)) {
+            state.fallback_id = None;
+        }
+        Self { state: Mutex::new(state), path: Mutex::new(path) }
+    }
+
+    fn presets() -> Vec<StoredAiProvider> {
+        [
+            ("nvidia-nim", "NVIDIA NIM (Nemotron)", "https://integrate.api.nvidia.com/v1/chat/completions", "nvidia/llama-3.1-nemotron-70b-instruct"),
+            ("openrouter-free", "OpenRouter (:free)", "https://openrouter.ai/api/v1/chat/completions", "meta-llama/llama-3.3-70b-instruct:free"),
+            ("groq", "Groq", "https://api.groq.com/openai/v1/chat/completions", "llama-3.3-70b-versatile"),
+            ("cerebras", "Cerebras", "https://api.cerebras.ai/v1/chat/completions", "llama3.3-70b"),
+            ("ollama-local", "Ollama محلي", "http://127.0.0.1:11434/v1/chat/completions", "qwen2.5:7b"),
+        ].into_iter().map(|(id, name, endpoint, model)| StoredAiProvider {
+            id: format!("preset-{id}"),
+            name: name.to_string(),
+            endpoint: endpoint.to_string(),
+            model: model.to_string(),
+            api_key: String::new(),
+            preset: true,
+        }).collect()
+    }
+
+    fn selected_pair(&self) -> (Option<StoredAiProvider>, Option<StoredAiProvider>) {
+        let state = self.state.lock().unwrap_or_else(|e| e.into_inner());
+        let primary = state.primary_id.as_ref().and_then(|id| state.providers.iter().find(|p| &p.id == id)).cloned();
+        let fallback = state.fallback_id.as_ref().and_then(|id| state.providers.iter().find(|p| &p.id == id)).cloned();
+        (primary, fallback)
+    }
+
+    pub fn summaries(&self) -> (Vec<AiProviderSummary>, Option<String>, Option<String>) {
+        let state = self.state.lock().unwrap_or_else(|e| e.into_inner());
+        let providers = state.providers.iter().map(|p| AiProviderSummary {
+            id: p.id.clone(), name: p.name.clone(), endpoint: p.endpoint.clone(),
+            model: p.model.clone(), has_key: !p.api_key.is_empty(), preset: p.preset,
+        }).collect();
+        (providers, state.primary_id.clone(), state.fallback_id.clone())
+    }
+
+    pub fn validate_endpoint(endpoint: &str) -> Result<(), String> {
+        let url = reqwest::Url::parse(endpoint.trim()).map_err(|_| "صيغة الرابط غير صحيحة.")?;
+        if !url.username().is_empty() || url.password().is_some() || url.query().is_some() || url.fragment().is_some() {
+            return Err("الرابط لا يقبل بيانات دخول أو معاملات إضافية.".to_string());
+        }
+        match url.scheme() {
+            "https" => Ok(()),
+            "http" if url.host_str().is_some_and(|host| host.eq_ignore_ascii_case("localhost") || host == "127.0.0.1") => Ok(()),
+            _ => Err("يُسمح بـ HTTPS للخدمات الخارجية، أو HTTP على localhost/127.0.0.1 فقط.".to_string()),
+        }
+    }
+
+    pub fn replace(&self, drafts: Vec<AiProviderDraft>, primary_id: Option<String>, fallback_id: Option<String>) -> Result<(), String> {
+        if drafts.len() > 32 { return Err("الحد الأقصى 32 مزودًا.".to_string()); }
+        let mut state = self.state.lock().unwrap_or_else(|e| e.into_inner());
+        let mut next = Vec::with_capacity(drafts.len());
+        for (index, draft) in drafts.into_iter().enumerate() {
+            let name = draft.name.trim();
+            let endpoint = draft.endpoint.trim();
+            let model = draft.model.trim();
+            if name.is_empty() || name.len() > 80 || model.is_empty() || model.len() > 160 || endpoint.len() > 2048 {
+                return Err("الاسم أو الموديل أو الرابط غير صالح.".to_string());
+            }
+            Self::validate_endpoint(endpoint)?;
+            let id = draft.id.filter(|id| !id.trim().is_empty()).unwrap_or_else(|| {
+                format!("custom-{}-{index}", std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default().as_nanos())
+            });
+            if next.iter().any(|p: &StoredAiProvider| p.id == id) { return Err("معرّف مزود مكرر.".to_string()); }
+            let previous = state.providers.iter().find(|p| p.id == id);
+            let mut api_key = if draft.clear_key { String::new() } else {
+                draft.api_key.as_deref().map(str::trim).filter(|key| !key.is_empty())
+                    .map(str::to_string).or_else(|| previous.map(|p| p.api_key.clone())).unwrap_or_default()
+            };
+            if api_key.len() > 4096 { api_key.clear(); return Err("مفتاح API أطول من المسموح.".to_string()); }
+            next.push(StoredAiProvider {
+                id, name: name.to_string(), endpoint: endpoint.to_string(), model: model.to_string(),
+                api_key, preset: draft.preset,
+            });
+        }
+        for selected in [primary_id.as_ref(), fallback_id.as_ref()].into_iter().flatten() {
+            if !next.iter().any(|provider| &provider.id == selected) { return Err("المزود الأساسي أو الاحتياطي غير موجود في القائمة.".to_string()); }
+        }
+        if primary_id.is_some() && primary_id == fallback_id { return Err("اختر مزودًا احتياطيًا مختلفًا عن الأساسي.".to_string()); }
+        let next_state = StoredAiProviderState { providers: next, primary_id, fallback_id };
+        let bytes = serde_json::to_vec_pretty(&next_state).map_err(|_| "تعذر تجهيز إعدادات المزودين.")?;
+        let path = self.path.lock().unwrap_or_else(|e| e.into_inner()).clone();
+        if let Some(parent) = path.parent() { std::fs::create_dir_all(parent).map_err(|_| "تعذر إنشاء مجلد إعدادات المزودين.")?; }
+        std::fs::write(path, bytes).map_err(|_| "تعذر حفظ إعدادات المزودين على الجهاز.")?;
+        *state = next_state;
+        Ok(())
+    }
+
+    pub async fn test(&self, draft: AiProviderDraft, client: &Client) -> Result<String, String> {
+        Self::validate_endpoint(&draft.endpoint)?;
+        let saved_key = draft.id.as_ref().and_then(|id| {
+            self.state.lock().unwrap_or_else(|e| e.into_inner()).providers.iter()
+                .find(|provider| &provider.id == id).map(|provider| provider.api_key.clone())
+        });
+        let api_key = draft.api_key.as_deref().map(str::trim).filter(|key| !key.is_empty())
+            .map(str::to_string).or(saved_key).unwrap_or_default();
+        let mut request = client.post(draft.endpoint.trim()).json(&serde_json::json!({
+            "model": draft.model.trim(), "messages": [{"role": "user", "content": "أجب بكلمة واحدة: متصل"}], "max_tokens": 12
+        }));
+        if !api_key.trim().is_empty() { request = request.bearer_auth(api_key.trim()); }
+        match request.send().await {
+            Ok(response) if response.status().is_success() => Ok(format!("تم الاتصال بنجاح بمزود {}.", draft.name.trim())),
+            Ok(response) => Err(format!("فشل الاتصال بالمزود: HTTP {}.", response.status().as_u16())),
+            Err(error) if error.is_timeout() => Err("انتهت مهلة الاتصال بالمزود.".to_string()),
+            Err(_) => Err("تعذر الاتصال بالمزود؛ راجع الرابط والشبكة ومفتاح API.".to_string()),
+        }
+    }
+}
+
 pub struct AiOrchestrator {
     security: Arc<SecurityManager>,
     continuity: Arc<ContinuityManager>,
@@ -236,6 +415,7 @@ pub struct AiOrchestrator {
     pending_actions: Mutex<Vec<PendingAiAction>>,
     night_mode: AtomicBool,
     offline_only: AtomicBool,
+    providers: AiProviderManager,
 }
 
 impl AiOrchestrator {
@@ -269,7 +449,25 @@ impl AiOrchestrator {
             pending_actions: Mutex::new(Vec::new()),
             night_mode: AtomicBool::new(false),
             offline_only: AtomicBool::new(false),
+            providers: AiProviderManager::new(),
         })
+    }
+
+    pub fn ai_provider_summaries(&self) -> (Vec<AiProviderSummary>, Option<String>, Option<String>) {
+        self.providers.summaries()
+    }
+
+    pub fn update_ai_providers(&self, drafts: Vec<AiProviderDraft>, primary_id: Option<String>, fallback_id: Option<String>) -> Result<(), String> {
+        self.providers.replace(drafts, primary_id, fallback_id)
+    }
+
+    #[doc(hidden)]
+    pub fn set_ai_provider_path_for_test(&self, path: std::path::PathBuf) {
+        *self.providers.path.lock().unwrap_or_else(|e| e.into_inner()) = path;
+    }
+
+    pub async fn test_ai_provider(&self, draft: AiProviderDraft) -> Result<String, String> {
+        self.providers.test(draft, &self.http_client).await
     }
 
     #[doc(hidden)]
@@ -406,8 +604,12 @@ impl AiOrchestrator {
         let power_status = self.continuity.get_status();
 
         let offline_only = self.offline_only.load(Ordering::SeqCst);
+        let (selected_primary, _) = self.providers.selected_pair();
+        let provider_selected = selected_primary.is_some();
         let api_key = if offline_only {
             String::new()
+        } else if let Some(provider) = selected_primary.as_ref() {
+            provider.api_key.clone()
         } else {
             std::env::var("JISR_AI_API_KEY")
                 .unwrap_or_default()
@@ -416,7 +618,7 @@ impl AiOrchestrator {
         };
 
         let (command, summary_override, reply_override, used_fallback) =
-            if policy.enabled && !offline_only && !api_key.is_empty() {
+            if policy.enabled && !offline_only && (provider_selected || !api_key.is_empty()) {
                 match self
                     .query_byok_llm(
                         &api_key,
@@ -1008,16 +1210,22 @@ impl AiOrchestrator {
         power_status: &PowerStatus,
         aliased_processes: &[OutboundProcessView],
     ) -> Result<(SafeCommand, Option<String>, Option<String>), String> {
-        let endpoint = std::env::var("JISR_AI_ENDPOINT")
-            .ok()
-            .map(|s| s.trim().to_string())
-            .filter(|s| !s.is_empty())
-            .unwrap_or_else(|| "https://api.openai.com/v1/chat/completions".to_string());
-        let model = std::env::var("JISR_AI_MODEL")
-            .ok()
-            .map(|s| s.trim().to_string())
-            .filter(|s| !s.is_empty())
-            .unwrap_or_else(|| "gpt-4o-mini".to_string());
+        let (selected_primary, selected_fallback) = self.providers.selected_pair();
+        let api_key = selected_primary.as_ref().map(|provider| provider.api_key.clone()).unwrap_or_else(|| api_key.to_string());
+        let endpoint = selected_primary.as_ref().map(|provider| provider.endpoint.clone()).unwrap_or_else(|| {
+            std::env::var("JISR_AI_ENDPOINT")
+                .ok()
+                .map(|s| s.trim().to_string())
+                .filter(|s| !s.is_empty())
+                .unwrap_or_else(|| "https://api.openai.com/v1/chat/completions".to_string())
+        });
+        let model = selected_primary.as_ref().map(|provider| provider.model.clone()).unwrap_or_else(|| {
+            std::env::var("JISR_AI_MODEL")
+                .ok()
+                .map(|s| s.trim().to_string())
+                .filter(|s| !s.is_empty())
+                .unwrap_or_else(|| "gpt-4o-mini".to_string())
+        });
 
         let system_prompt = r#"You are Jisr (جِسر), a zero-knowledge PC assistant speaking Egyptian Arabic.
 Never invent raw shell commands. Respond ONLY with a single JSON object (no markdown fences) matching one of these exact SafeCommand variants:
@@ -1061,14 +1269,28 @@ Never invent raw shell commands. Respond ONLY with a single JSON object (no mark
             ]
         });
 
-        let resp = self
-            .http_client
-            .post(&endpoint)
-            .bearer_auth(api_key)
-            .json(&body)
-            .send()
-            .await
-            .map_err(|e| format!("BYOK request failed: {e}"))?;
+        let mut primary_request = self.http_client.post(&endpoint).json(&body);
+        if !api_key.is_empty() {
+            primary_request = primary_request.bearer_auth(api_key);
+        }
+        let primary_result = primary_request.send().await;
+        let should_fallback = matches!(&primary_result, Err(error) if error.is_timeout())
+            || matches!(&primary_result, Ok(response) if response.status().as_u16() == 429);
+        let resp = if should_fallback {
+            if let Some(fallback) = selected_fallback {
+                let mut fallback_body = body.clone();
+                fallback_body["model"] = json!(fallback.model);
+                let mut fallback_request = self.http_client.post(&fallback.endpoint).json(&fallback_body);
+                if !fallback.api_key.is_empty() {
+                    fallback_request = fallback_request.bearer_auth(fallback.api_key);
+                }
+                fallback_request.send().await.map_err(|e| format!("Fallback provider request failed: {e}"))?
+            } else {
+                primary_result.map_err(|e| format!("BYOK request failed: {e}"))?
+            }
+        } else {
+            primary_result.map_err(|e| format!("BYOK request failed: {e}"))?
+        };
 
         if !resp.status().is_success() {
             return Err(format!("BYOK HTTP status {}", resp.status()));

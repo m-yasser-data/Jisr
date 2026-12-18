@@ -319,6 +319,44 @@
 
           <div class="workspace-grid">
             <div class="stack-col">
+              <section id="aiProvidersCard" class="card" aria-labelledby="aiProvidersTitle">
+                <div class="card-header">
+                  <div>
+                    <h2 id="aiProvidersTitle" class="card-title">إعداد المساعد الذكي والمزودين</h2>
+                    <p class="card-sub">إعداد محلي للمزود الأساسي والاحتياطي. المفاتيح لا تظهر بعد الحفظ.</p>
+                  </div>
+                  <span class="badge">لوحة الكمبيوتر فقط</span>
+                </div>
+                <div id="aiProviderPresets" class="inline-form" aria-label="مزودون جاهزون"></div>
+                <div id="aiProviderList" class="stack-col" aria-live="polite"></div>
+                <details class="collapsible-inline">
+                  <summary class="card-title">إضافة وتركيب مزود إضافي (Custom Provider)</summary>
+                  <form id="aiProviderForm" class="stack-col" autocomplete="off">
+                    <input id="aiProviderId" type="hidden" />
+                    <label class="card-sub" for="aiProviderName">اسم المزود</label>
+                    <input id="aiProviderName" class="text-input" maxlength="80" placeholder="مثال: مزودي الخاص" required />
+                    <label class="card-sub" for="aiProviderEndpoint">Endpoint</label>
+                    <input id="aiProviderEndpoint" class="text-input mono ltr" maxlength="2048" placeholder="https://api.example.com/v1/chat/completions" required />
+                    <label class="card-sub" for="aiProviderModel">الموديل</label>
+                    <input id="aiProviderModel" class="text-input mono ltr" maxlength="160" placeholder="model-name" required />
+                    <label class="card-sub" for="aiProviderKey">API Key (اتركه فارغًا للإبقاء على المفتاح المحفوظ)</label>
+                    <input id="aiProviderKey" type="password" class="text-input mono ltr" autocomplete="new-password" placeholder="اختياري لـ Ollama المحلي" />
+                    <div class="inline-form">
+                      <button id="aiProviderTestBtn" type="button" class="btn btn-secondary">اختبار الاتصال</button>
+                      <button type="submit" class="btn btn-primary">حفظ واختبار الاتصال</button>
+                    </div>
+                    <p id="aiProviderNotice" class="inline-alert hidden" role="status" aria-live="polite"></p>
+                  </form>
+                </details>
+                <div class="inline-form">
+                  <label class="card-sub" for="aiProviderPrimary">المزود الأساسي</label>
+                  <select id="aiProviderPrimary" class="text-input"></select>
+                  <label class="card-sub" for="aiProviderFallback">المزود الاحتياطي</label>
+                  <select id="aiProviderFallback" class="text-input"></select>
+                  <button id="aiProviderSelectionSave" type="button" class="btn btn-secondary">حفظ الاختيار</button>
+                </div>
+              </section>
+
               <!-- Power Actions Card -->
               <div class="card">
                 <div class="card-header">

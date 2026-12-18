@@ -1,7 +1,7 @@
 //! Versioned Axum HTTP/TLS & WebSocket API (`/api/v1/*`, `/ws/*`), Zero-Trust middleware,
 //! and static embedded PWA assets (`web/*`).
 
-use crate::ai_brain::{AiError, AiOrchestrator};
+use crate::ai_brain::{AiError, AiOrchestrator, AiProviderDraft};
 use crate::audio_relay::{list_audio_output_devices, AudioClientGuard, AudioRelayHub};
 use crate::continuity::{
     action_label_ar, build_command_preview, compute_seconds_until_clock, ClipboardWsEvent,
@@ -412,6 +412,8 @@ pub fn build_router(state: AppState) -> Router {
         )
         // Wave 2 AI Orchestrator & Local MCP Server
         .route("/api/v1/ai/command", post(post_ai_command))
+        .route("/api/v1/ai/providers", get(get_ai_providers).put(put_ai_providers))
+        .route("/api/v1/ai/providers/test", post(post_test_ai_provider))
         .route("/api/v1/ai/confirm", post(post_ai_confirm))
         .route("/mcp", post(post_mcp))
         // WebSockets
@@ -2954,6 +2956,56 @@ fn ai_err_response(err: AiError) -> Response {
         AiError::ExecutionFailed(msg) => {
             api_err(StatusCode::BAD_REQUEST, "AI_EXECUTION_FAILED", msg)
         }
+    }
+}
+
+#[derive(Deserialize)]
+struct AiProvidersUpdateRequest {
+    providers: Vec<AiProviderDraft>,
+    primary_id: Option<String>,
+    fallback_id: Option<String>,
+}
+
+async fn get_ai_providers(
+    State(state): State<AppState>,
+    ConnectInfo(peer_addr): ConnectInfo<SocketAddr>,
+    headers: HeaderMap,
+) -> Response {
+    if let Err(resp) = require_local_console(&state, peer_addr.ip(), &headers) { return resp; }
+    let (providers, primary_id, fallback_id) = state.ai_brain.ai_provider_summaries();
+    api_ok(StatusCode::OK, json!({ "providers": providers, "primary_id": primary_id, "fallback_id": fallback_id }))
+}
+
+async fn put_ai_providers(
+    State(state): State<AppState>,
+    ConnectInfo(peer_addr): ConnectInfo<SocketAddr>,
+    headers: HeaderMap,
+    Json(body): Json<AiProvidersUpdateRequest>,
+) -> Response {
+    let csrf_ok = headers.get("x-jisr-client").and_then(|v| v.to_str().ok()).map(|v| v.trim() == "1").unwrap_or(false);
+    if !csrf_ok { return api_err(StatusCode::FORBIDDEN, "MISSING_CSRF_HEADER", "يلزم ترويسة الحماية X-Jisr-Client: 1."); }
+    if let Err(resp) = require_local_console(&state, peer_addr.ip(), &headers) { return resp; }
+    match state.ai_brain.update_ai_providers(body.providers, body.primary_id, body.fallback_id) {
+        Ok(()) => {
+            let (providers, primary_id, fallback_id) = state.ai_brain.ai_provider_summaries();
+            api_ok(StatusCode::OK, json!({ "message": "تم حفظ إعدادات المزودين وتحديثها فورًا.", "providers": providers, "primary_id": primary_id, "fallback_id": fallback_id }))
+        }
+        Err(message) => api_err(StatusCode::BAD_REQUEST, "AI_PROVIDER_INVALID", message),
+    }
+}
+
+async fn post_test_ai_provider(
+    State(state): State<AppState>,
+    ConnectInfo(peer_addr): ConnectInfo<SocketAddr>,
+    headers: HeaderMap,
+    Json(draft): Json<AiProviderDraft>,
+) -> Response {
+    let csrf_ok = headers.get("x-jisr-client").and_then(|v| v.to_str().ok()).map(|v| v.trim() == "1").unwrap_or(false);
+    if !csrf_ok { return api_err(StatusCode::FORBIDDEN, "MISSING_CSRF_HEADER", "يلزم ترويسة الحماية X-Jisr-Client: 1."); }
+    if let Err(resp) = require_local_console(&state, peer_addr.ip(), &headers) { return resp; }
+    match state.ai_brain.test_ai_provider(draft).await {
+        Ok(message) => api_ok(StatusCode::OK, json!({ "success": true, "message": message })),
+        Err(message) => api_ok(StatusCode::OK, json!({ "success": false, "message": message })),
     }
 }
 

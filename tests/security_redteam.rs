@@ -2368,6 +2368,80 @@ async fn track1_index_and_embedded_assets_follow_package_version() {
 }
 
 #[tokio::test]
+async fn track2a1_ai_provider_secrets_access_and_ssrf() {
+    use jisr::ai_brain::{AiProviderDraft, AiProviderManager};
+
+    let h = TestHarness::new();
+    h.ai_brain.set_ai_provider_path_for_test(h.temp_dir.join("ai_providers.json"));
+    let secret = "provider-secret-redteam-never-return-this";
+    h.ai_brain.update_ai_providers(
+        vec![AiProviderDraft {
+            id: Some("custom-secret-test".to_string()),
+            name: "Private test provider".to_string(),
+            endpoint: "https://provider.example/v1/chat/completions".to_string(),
+            model: "test-model".to_string(),
+            api_key: Some(secret.to_string()),
+            clear_key: false,
+            preset: false,
+        }],
+        Some("custom-secret-test".to_string()),
+        None,
+    ).expect("persist test provider in harness directory");
+
+    let get = Request::get("/api/v1/ai/providers")
+        .header(header::HOST, "127.0.0.1:8765")
+        .header("x-jisr-console", h.security.local_console_token())
+        .body(Body::empty()).unwrap();
+    let (status, _, body) = h.dispatch_as_peer(file_test_peer(), get).await;
+    assert_eq!(status, StatusCode::OK);
+    assert!(!body.contains(secret), "GET providers must never expose API keys");
+    assert!(body.contains("\"has_key\":true"), "GET may expose only the has_key flag");
+
+    let update_body = r#"{"providers":[],"primary_id":null,"fallback_id":null}"#;
+    let no_csrf = Request::put("/api/v1/ai/providers")
+        .header(header::HOST, "127.0.0.1:8765")
+        .header(header::ORIGIN, "http://127.0.0.1:8765")
+        .header("x-jisr-console", h.security.local_console_token())
+        .header(header::CONTENT_TYPE, "application/json")
+        .body(Body::from(update_body)).unwrap();
+    let (status, _, body) = h.dispatch_as_peer(file_test_peer(), no_csrf).await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+    assert!(body.contains("MISSING_CSRF_HEADER"));
+
+    let unauthorized = Request::put("/api/v1/ai/providers")
+        .header(header::HOST, "127.0.0.1:8765")
+        .header(header::ORIGIN, "http://127.0.0.1:8765")
+        .header("x-jisr-client", "1")
+        .header(header::CONTENT_TYPE, "application/json")
+        .body(Body::from(update_body)).unwrap();
+    let (status, _, body) = h.dispatch_as_peer(file_test_peer(), unauthorized).await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+    assert!(body.contains("FORBIDDEN_CONSOLE_ONLY"));
+
+    h.security.trigger_panic_lock("provider-redteam");
+    let locked_update = Request::put("/api/v1/ai/providers")
+        .header(header::HOST, "127.0.0.1:8765")
+        .header(header::ORIGIN, "http://127.0.0.1:8765")
+        .header("x-jisr-client", "1")
+        .header("x-jisr-console", h.security.local_console_token())
+        .header(header::CONTENT_TYPE, "application/json")
+        .body(Body::from(update_body)).unwrap();
+    let (status, _, body) = h.dispatch_as_peer(file_test_peer(), locked_update).await;
+    assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE);
+    assert!(body.contains("PANIC_LOCKED"));
+
+    for endpoint in [
+        "http://169.254.169.254/latest/meta-data/",
+        "http://192.168.1.1/v1/chat/completions",
+        "http://127.0.0.1.evil.test/v1/chat/completions",
+    ] {
+        assert!(AiProviderManager::validate_endpoint(endpoint).is_err(), "must reject {endpoint}");
+    }
+    assert!(AiProviderManager::validate_endpoint("https://api.example.com/v1/chat/completions").is_ok());
+    assert!(AiProviderManager::validate_endpoint("http://127.0.0.1:11434/v1/chat/completions").is_ok());
+}
+
+#[tokio::test]
 async fn track1_download_progress_is_scoped_and_does_not_change_bytes() {
     use jisr::files::FileWsEvent;
     let h = TestHarness::new();

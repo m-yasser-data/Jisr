@@ -188,6 +188,20 @@
     aiReplyBox: $("aiReplyBox"),
     aiReplyBadge: $("aiReplyBadge"),
     aiReplyText: $("aiReplyText"),
+    aiProvidersCard: $("aiProvidersCard"),
+    aiProviderPresets: $("aiProviderPresets"),
+    aiProviderList: $("aiProviderList"),
+    aiProviderForm: $("aiProviderForm"),
+    aiProviderId: $("aiProviderId"),
+    aiProviderName: $("aiProviderName"),
+    aiProviderEndpoint: $("aiProviderEndpoint"),
+    aiProviderModel: $("aiProviderModel"),
+    aiProviderKey: $("aiProviderKey"),
+    aiProviderTestBtn: $("aiProviderTestBtn"),
+    aiProviderNotice: $("aiProviderNotice"),
+    aiProviderPrimary: $("aiProviderPrimary"),
+    aiProviderFallback: $("aiProviderFallback"),
+    aiProviderSelectionSave: $("aiProviderSelectionSave"),
 
     // Remote
     trackpadArea: $("trackpadArea"),
@@ -2459,6 +2473,142 @@
       console.warn("devices list:", err);
     }
   }
+
+  let aiProviderState = { providers: [], primary_id: null, fallback_id: null };
+
+  function providerDraftFromForm() {
+    return {
+      id: els.aiProviderId.value || null,
+      name: els.aiProviderName.value.trim(),
+      endpoint: els.aiProviderEndpoint.value.trim(),
+      model: els.aiProviderModel.value.trim(),
+      api_key: els.aiProviderKey.value,
+      preset: Boolean(aiProviderState.providers.find((p) => p.id === els.aiProviderId.value)?.preset),
+    };
+  }
+
+  function showAiProviderNotice(message, success = false) {
+    if (!els.aiProviderNotice) return;
+    els.aiProviderNotice.textContent = message;
+    els.aiProviderNotice.classList.toggle("is-warning", !success);
+    els.aiProviderNotice.classList.toggle("is-success", success);
+    els.aiProviderNotice.classList.remove("hidden");
+  }
+
+  function renderAiProviders() {
+    const providers = aiProviderState.providers;
+    const optionHtml = (selectedId) => `<option value="">— غير محدد —</option>${providers.map((p) => `<option value="${escapeHtml(p.id)}" ${p.id === selectedId ? "selected" : ""}>${escapeHtml(p.name)}</option>`).join("")}`;
+    els.aiProviderPrimary.innerHTML = optionHtml(aiProviderState.primary_id);
+    els.aiProviderFallback.innerHTML = optionHtml(aiProviderState.fallback_id);
+    els.aiProviderList.innerHTML = providers.length ? providers.map((p) => `
+      <div class="card">
+        <div class="card-header">
+          <div><h3 class="card-title">${escapeHtml(p.name)}</h3><p class="card-sub mono ltr">${escapeHtml(p.model)} · ${p.has_key ? "مفتاح محفوظ" : "بدون مفتاح"}</p></div>
+          <span class="badge">${p.id === aiProviderState.primary_id ? "أساسي" : p.id === aiProviderState.fallback_id ? "احتياطي" : p.preset ? "جاهز" : "مخصص"}</span>
+        </div>
+        <div class="inline-form">
+          <button type="button" class="btn btn-secondary" data-provider-primary="${escapeHtml(p.id)}">تعيين أساسي</button>
+          <button type="button" class="btn btn-secondary" data-provider-fallback="${escapeHtml(p.id)}">تعيين احتياطي</button>
+          <button type="button" class="btn btn-secondary" data-provider-edit="${escapeHtml(p.id)}">تعديل</button>
+          <button type="button" class="btn btn-secondary" data-provider-delete="${escapeHtml(p.id)}">حذف</button>
+        </div>
+      </div>`).join("") : '<p class="card-sub">لا توجد مزودات محفوظة.</p>';
+    els.aiProviderPresets.innerHTML = providers.filter((p) => p.preset).map((p) => `<button type="button" class="btn btn-secondary" data-provider-quick="${escapeHtml(p.id)}">استخدام ${escapeHtml(p.name)}</button>`).join("");
+  }
+
+  async function loadAiProviders() {
+    if (!state.isLocalConsole || !state.authorized || state.panicLocked) {
+      els.aiProvidersCard?.classList.toggle("hidden", !state.isLocalConsole || state.panicLocked);
+      return;
+    }
+    els.aiProvidersCard?.classList.remove("hidden");
+    try {
+      const data = await api("/api/v1/ai/providers");
+      aiProviderState = { providers: data.providers || [], primary_id: data.primary_id || null, fallback_id: data.fallback_id || null };
+      renderAiProviders();
+    } catch (error) {
+      showAiProviderNotice(error.message || "تعذر تحميل المزودين.");
+    }
+  }
+
+  async function saveAiProviders() {
+    if (!state.isLocalConsole || state.panicLocked) throw new Error("إعداد المزودين متاح من شاشة الكمبيوتر فقط وبعد فك Panic Lock.");
+    const result = await api("/api/v1/ai/providers", {
+      method: "PUT",
+      body: JSON.stringify({ providers: aiProviderState.providers.map((p) => ({ ...p, api_key: "" })), primary_id: aiProviderState.primary_id, fallback_id: aiProviderState.fallback_id }),
+    });
+    aiProviderState = { providers: result.providers || [], primary_id: result.primary_id || null, fallback_id: result.fallback_id || null };
+    renderAiProviders();
+  }
+
+  async function testAiProvider(draft) {
+    const result = await api("/api/v1/ai/providers/test", { method: "POST", body: JSON.stringify(draft) });
+    showAiProviderNotice(result.message || "تم الاختبار.", Boolean(result.success));
+    return Boolean(result.success);
+  }
+
+  els.aiProviderList?.addEventListener("click", async (event) => {
+    const button = event.target.closest("button[data-provider-primary],button[data-provider-fallback],button[data-provider-edit],button[data-provider-delete]");
+    if (!button) return;
+    const id = button.dataset.providerPrimary || button.dataset.providerFallback || button.dataset.providerEdit || button.dataset.providerDelete;
+    const provider = aiProviderState.providers.find((p) => p.id === id);
+    if (!provider) return;
+    try {
+      if (button.dataset.providerEdit) {
+        els.aiProviderId.value = provider.id;
+        els.aiProviderName.value = provider.name;
+        els.aiProviderEndpoint.value = provider.endpoint;
+        els.aiProviderModel.value = provider.model;
+        els.aiProviderKey.value = "";
+        els.aiProviderName.focus();
+      } else if (button.dataset.providerDelete) {
+        aiProviderState.providers = aiProviderState.providers.filter((p) => p.id !== id);
+        if (aiProviderState.primary_id === id) aiProviderState.primary_id = null;
+        if (aiProviderState.fallback_id === id) aiProviderState.fallback_id = null;
+        await saveAiProviders();
+      } else {
+        if (button.dataset.providerPrimary) aiProviderState.primary_id = id;
+        if (button.dataset.providerFallback) aiProviderState.fallback_id = id;
+        await saveAiProviders();
+      }
+    } catch (error) { showAiProviderNotice(error.message || "تعذر تحديث المزود."); }
+  });
+
+  els.aiProviderPresets?.addEventListener("click", async (event) => {
+    const button = event.target.closest("[data-provider-quick]");
+    if (!button) return;
+    aiProviderState.primary_id = button.dataset.providerQuick;
+    try { await saveAiProviders(); showAiProviderNotice("تم تعيين المزود الأساسي.", true); }
+    catch (error) { showAiProviderNotice(error.message || "تعذر تعيين المزود."); }
+  });
+
+  els.aiProviderForm?.addEventListener("submit", async (event) => {
+    event.preventDefault();
+    const draft = providerDraftFromForm();
+    const prior = aiProviderState.providers.find((p) => p.id === draft.id);
+    const id = draft.id || `custom-${Date.now()}`;
+    const updated = { ...prior, ...draft, id, has_key: Boolean(draft.api_key) || Boolean(prior?.has_key), preset: draft.preset };
+    const index = aiProviderState.providers.findIndex((p) => p.id === id);
+    if (index < 0) aiProviderState.providers.push(updated); else aiProviderState.providers[index] = updated;
+    if (!aiProviderState.primary_id) aiProviderState.primary_id = id;
+    try {
+      await saveAiProviders();
+      const success = await testAiProvider({ ...draft, id });
+      if (success) { els.aiProviderForm.reset(); els.aiProviderId.value = ""; }
+    } catch (error) { showAiProviderNotice(error.message || "تعذر حفظ المزود."); }
+  });
+
+  els.aiProviderTestBtn?.addEventListener("click", async () => {
+    try { await testAiProvider(providerDraftFromForm()); }
+    catch (error) { showAiProviderNotice(error.message || "تعذر اختبار المزود."); }
+  });
+
+  els.aiProviderSelectionSave?.addEventListener("click", async () => {
+    aiProviderState.primary_id = els.aiProviderPrimary.value || null;
+    aiProviderState.fallback_id = els.aiProviderFallback.value || null;
+    try { await saveAiProviders(); showAiProviderNotice("تم حفظ الأساسي والاحتياطي.", true); }
+    catch (error) { showAiProviderNotice(error.message || "تعذر حفظ الاختيار."); }
+  });
 
   function renderDevicesList(devices) {
     els.trustedCount.textContent = String(devices.length);
@@ -5086,6 +5236,7 @@
       state.authorized = Boolean(auth.authorized);
       state.isLocalConsole = Boolean(auth.is_local_console);
       state.panicLocked = Boolean(auth.panic_locked);
+      await loadAiProviders();
       state.lanEnabled = Boolean(auth.lan_enabled);
 
       if (state.panicLocked) {
