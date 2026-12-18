@@ -15,7 +15,7 @@
     },
     deck: {
       title: "لوحة الاختصارات",
-      subtitle: "أزرار سريعة مخصصة ومشاهد ذكية تشتغل بضغطة واحدة",
+      subtitle: "أزرار سريعة موزّعة على النوافذ والنظام والدراسة والميديا — فلترة فورية بضغطة",
     },
     continuity: {
       title: "الاستمرارية والمفكرة",
@@ -44,6 +44,24 @@
     bell: '<path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/>',
     power: '<path d="M12 2v10"/><path d="M18.4 6.6a9 9 0 1 1-12.77.04"/>',
     globe: '<circle cx="12" cy="12" r="10"/><line x1="2" y1="12" x2="22" y2="12"/><path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"/>',
+    monitor: '<rect x="2" y="3" width="20" height="14" rx="2"/><line x1="8" y1="21" x2="16" y2="21"/><line x1="12" y1="17" x2="12" y2="21"/>',
+    camera: '<path d="M14.5 4h-5L7 7H4a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-3l-2.5-3z"/><circle cx="12" cy="13" r="3"/>',
+    "panel-right": '<rect x="3" y="3" width="18" height="18" rx="2"/><line x1="15" y1="3" x2="15" y2="21"/>',
+    "panel-left": '<rect x="3" y="3" width="18" height="18" rx="2"/><line x1="9" y1="3" x2="9" y2="21"/>',
+    "app-window": '<rect x="2" y="4" width="20" height="16" rx="2"/><path d="M10 4v4M2 8h20M6 4v4"/>',
+    layers: '<polygon points="12 2 2 7 12 12 22 7 12 2"/><polyline points="2 17 12 22 22 17"/><polyline points="2 12 12 17 22 12"/>',
+    "chevron-right": '<polyline points="9 18 15 12 9 6"/>',
+    "chevron-left": '<polyline points="15 18 9 12 15 6"/>',
+    activity: '<polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/>',
+    plus: '<line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/>',
+    "rotate-ccw": '<polyline points="1 4 1 10 7 10"/><path d="M3.51 15a9 9 0 1 0 2.13-9.36L1 10"/>',
+    maximize: '<path d="M8 3H5a2 2 0 0 0-2 2v3M21 8V5a2 2 0 0 0-2-2h-3M3 16v3a2 2 0 0 0 2 2h3M16 21h3a2 2 0 0 0 2-2v-3"/>',
+    copy: '<rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/>',
+    clipboard: '<path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"/><rect x="8" y="2" width="8" height="4" rx="1"/>',
+    undo: '<path d="M3 7v6h6"/><path d="M21 17a9 9 0 0 0-9-9 9 9 0 0 0-6 2.3L3 13"/>',
+    search: '<circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/>',
+    "zoom-in": '<circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/><line x1="11" y1="8" x2="11" y2="14"/><line x1="8" y1="11" x2="14" y2="11"/>',
+    "zoom-out": '<circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/><line x1="8" y1="11" x2="14" y2="11"/>',
   };
 
   const state = {
@@ -65,6 +83,7 @@
     lastServerRamHist: "",
     deckConfig: { pages: [] },
     deckPageIndex: 0,
+    deckCategory: "all",
     deckEditOpen: false,
     pomodoro: null,
     pairingExpiresIn: 0,
@@ -163,6 +182,7 @@
     aiCommandForm: $("aiCommandForm"),
     aiPromptInput: $("aiPromptInput"),
     aiMicBtn: $("aiMicBtn"),
+    aiMicNotice: $("aiMicNotice"),
     aiSendBtn: $("aiSendBtn"),
     aiModeBadge: $("aiModeBadge"),
     aiReplyBox: $("aiReplyBox"),
@@ -184,7 +204,16 @@
     voiceCursorInput: $("voiceCursorInput"),
     voiceCursorSendBtn: $("voiceCursorSendBtn"),
     voiceCursorBadge: $("voiceCursorBadge"),
+    voiceSupportNotice: $("voiceSupportNotice"),
+    voiceSupportText: $("voiceSupportText"),
+    keyboardDictationInput: $("keyboardDictationInput"),
+    keyboardDictationSendBtn: $("keyboardDictationSendBtn"),
+    keyboardDictationClearBtn: $("keyboardDictationClearBtn"),
+    keyboardDictationAutoToggle: $("keyboardDictationAutoToggle"),
+    keyboardDictationStatus: $("keyboardDictationStatus"),
     audioRelayCard: $("audioRelayCard"),
+    audioSinkEl: $("audioRelaySink"),
+    audioBackgroundTip: $("audioBackgroundTip"),
     audioEngineBadge: $("audioEngineBadge"),
     audioLatencyBadge: $("audioLatencyBadge"),
     audioInsecureNotice: $("audioInsecureNotice"),
@@ -223,6 +252,7 @@
 
     // Deck
     deckPageTabs: $("deckPageTabs"),
+    deckCategoryFilters: $("deckCategoryFilters"),
     deckToggleEditBtn: $("deckToggleEditBtn"),
     deckGrid: $("deckGrid"),
     deckEditorPanel: $("deckEditorPanel"),
@@ -1185,6 +1215,45 @@
     });
   }
 
+  async function sendInputTypeText(text) {
+    const payload = String(text || "");
+    if (!payload.trim()) return { dispatched: false, skipped: true };
+    // PC-side type_text sends up to 512 Unicode code points per call; chunk safely
+    // by code point so Arabic/English surrogate pairs are never split or dropped.
+    const codePoints = Array.from(payload);
+    const chunkSize = 400;
+    const chunks = [];
+    for (let i = 0; i < codePoints.length; i += chunkSize) {
+      chunks.push(codePoints.slice(i, i + chunkSize).join(""));
+    }
+    if (state.inputWs && state.inputWs.readyState === WebSocket.OPEN) {
+      let sent = 0;
+      try {
+        for (; sent < chunks.length; sent++) {
+          state.inputWs.send(encodeUtf8Frame(0x05, chunks[sent]));
+        }
+        return { dispatched: true, via: "ws", chunks: chunks.length };
+      } catch (err) {
+        console.debug("input ws type fallback:", err);
+        for (let i = sent; i < chunks.length; i++) {
+          await api("/api/v1/input", {
+            method: "POST",
+            body: JSON.stringify({ kind: "type", text: chunks[i] }),
+          });
+        }
+        return { dispatched: true, via: "mixed", chunks: chunks.length };
+      }
+    }
+    let last = null;
+    for (const chunk of chunks) {
+      last = await api("/api/v1/input", {
+        method: "POST",
+        body: JSON.stringify({ kind: "type", text: chunk }),
+      });
+    }
+    return last || { dispatched: true, via: "http" };
+  }
+
   function encodeMoveFrame(dx, dy) {
     const buf = new ArrayBuffer(5);
     const view = new DataView(buf);
@@ -1353,6 +1422,55 @@
   });
 
   // Wave 4A: Voice-to-Cursor (ar-EG / en-US toggle -> POST /api/v1/continuity/voice-to-cursor)
+  // + Wave 5: Free HTTP-LAN fallback via Android keyboard (Gboard) voice typing -> POST /api/v1/input
+  function getSpeechRecognitionCtor() {
+    return window.SpeechRecognition || window.webkitSpeechRecognition || null;
+  }
+
+  function speechRecognitionUnavailableReason() {
+    if (!window.isSecureContext) {
+      return "الإملاء بالمايك المباشر يحتاج USB أو HTTPS. استخدم «إملاء مباشر بكيبورد التابلت» تحت — شغّال 100% على Wi-Fi.";
+    }
+    if (!getSpeechRecognitionCtor()) {
+      return "الإملاء بالمايك المباشر يحتاج USB أو HTTPS ومتصفح بيدعم التعرف على الكلام (Web Speech API). استخدم «إملاء مباشر بكيبورد التابلت» تحت — شغّال 100% على Wi-Fi.";
+    }
+    if (!navigator.mediaDevices || typeof navigator.mediaDevices.getUserMedia !== "function") {
+      return "الإملاء بالمايك المباشر يحتاج USB أو HTTPS. استخدم «إملاء مباشر بكيبورد التابلت» تحت — شغّال 100% على Wi-Fi.";
+    }
+    return null;
+  }
+
+  function voiceReadyBadge() {
+    const keyboardOnly = Boolean(speechRecognitionUnavailableReason());
+    return `${keyboardOnly ? "KEYBOARD READY" : "READY"} // ${state.voiceCursorLang}`;
+  }
+
+  function showVoiceSupportNotice(message) {
+    if (els.voiceSupportText) els.voiceSupportText.textContent = message;
+    if (els.voiceSupportNotice) els.voiceSupportNotice.classList.remove("hidden");
+  }
+
+  function showAiMicNotice(message) {
+    if (!els.aiMicNotice) return;
+    els.aiMicNotice.textContent = message;
+    els.aiMicNotice.classList.remove("hidden");
+  }
+
+  function refreshSpeechAvailabilityUi() {
+    const reason = speechRecognitionUnavailableReason();
+    if (!reason) return;
+    for (const btn of [els.voiceCursorMicBtn, els.aiMicBtn]) {
+      if (!btn) continue;
+      btn.title = reason;
+      btn.setAttribute("aria-label", reason);
+    }
+    showVoiceSupportNotice(reason);
+    showAiMicNotice(reason);
+    if (els.voiceCursorBadge) {
+      els.voiceCursorBadge.textContent = voiceReadyBadge();
+    }
+  }
+
   function setVoiceCursorLang(lang) {
     state.voiceCursorLang = lang === "en-US" ? "en-US" : "ar-EG";
     if (els.voiceLangArBtn && els.voiceLangEnBtn) {
@@ -1360,7 +1478,7 @@
       els.voiceLangEnBtn.classList.toggle("active", state.voiceCursorLang === "en-US");
     }
     if (els.voiceCursorBadge) {
-      els.voiceCursorBadge.textContent = `READY // ${state.voiceCursorLang}`;
+      els.voiceCursorBadge.textContent = voiceReadyBadge();
     }
   }
 
@@ -1385,6 +1503,9 @@
       if (els.voiceCursorBadge) {
         els.voiceCursorBadge.textContent = `BLOCKED // ${state.voiceCursorLang}`;
       }
+      if (err && err.code === "FORBIDDEN_TARGET_PROCESS") {
+        showVoiceSupportNotice(`${err.message} استخدم «إملاء مباشر بكيبورد التابلت» تحت أو وجّه المؤشر لنافذة عادية.`);
+      }
       showToast(`تعذر الإملاء للمؤشر: ${err.message}`);
     } finally {
       if (els.voiceCursorSendBtn) els.voiceCursorSendBtn.disabled = false;
@@ -1406,26 +1527,51 @@
 
   (() => {
     if (!els.voiceCursorMicBtn) return;
-    const SpeechRec = window.SpeechRecognition || window.webkitSpeechRecognition;
+    const SpeechRec = getSpeechRecognitionCtor();
     let rec = null;
     let active = false;
 
+    const resetMicUi = () => {
+      active = false;
+      els.voiceCursorMicBtn.classList.remove("btn-danger-outline");
+      els.voiceCursorMicBtn.classList.add("btn-selected");
+      if (els.voiceCursorMicText) els.voiceCursorMicText.textContent = "ابدأ الإملاء";
+      if (els.voiceCursorBadge) {
+        els.voiceCursorBadge.textContent = voiceReadyBadge();
+      }
+    };
+
     els.voiceCursorMicBtn.addEventListener("click", () => {
-      if (!SpeechRec) {
-        showToast("المتصفح مش بيدعم Web Speech API — تقدر تكتب في الحقل وتبعته للمؤشر مباشرة");
+      if (active && rec) {
+        try {
+          rec.stop();
+        } catch (err) {
+          console.debug("speech stop:", err);
+        }
         return;
       }
-      if (active && rec) {
-        rec.stop();
+      const reason = speechRecognitionUnavailableReason();
+      if (reason) {
+        showVoiceSupportNotice(reason);
+        showToast(reason);
+        if (els.keyboardDictationInput) {
+          els.keyboardDictationInput.focus();
+          if (typeof els.keyboardDictationInput.scrollIntoView === "function") {
+            els.keyboardDictationInput.scrollIntoView({ block: "center", behavior: "smooth" });
+          }
+        }
         return;
       }
       rec = new SpeechRec();
       rec.lang = state.voiceCursorLang;
       rec.interimResults = false;
+      rec.continuous = false;
       rec.maxAlternatives = 1;
 
       rec.onstart = () => {
         active = true;
+        if (els.voiceSupportNotice) els.voiceSupportNotice.classList.add("hidden");
+        els.voiceCursorMicBtn.classList.remove("btn-selected");
         els.voiceCursorMicBtn.classList.add("btn-danger-outline");
         if (els.voiceCursorMicText) els.voiceCursorMicText.textContent = "جاري الاستماع...";
         if (els.voiceCursorBadge) {
@@ -1433,34 +1579,199 @@
         }
       };
       rec.onresult = (ev) => {
-        const transcript =
-          ev.results && ev.results[0] && ev.results[0][0]
-            ? ev.results[0][0].transcript
-            : "";
+        let transcript = "";
+        if (ev.results && ev.results.length) {
+          for (let i = 0; i < ev.results.length; i++) {
+            const result = ev.results[i];
+            if (!result) continue;
+            if (result.isFinal || i === ev.results.length - 1) {
+              if (result[0] && result[0].transcript) transcript += result[0].transcript;
+            }
+          }
+        }
+        transcript = transcript.trim();
         if (transcript) {
           if (els.voiceCursorInput) els.voiceCursorInput.value = transcript;
           sendVoiceToCursorText(transcript);
         }
       };
       rec.onerror = (ev) => {
-        showToast(`تعذر التقاط الصوت (${(ev && ev.error) || "mic"})`);
+        const code = (ev && ev.error) || "mic";
+        if (code === "aborted") return;
+        const messages = {
+          "not-allowed": "الإملاء بالمايك المباشر يحتاج USB أو HTTPS أو إذن الميكروفون — استخدم «إملاء مباشر بكيبورد التابلت» تحت.",
+          "service-not-allowed": "الإملاء بالمايك المباشر يحتاج USB أو HTTPS — استخدم «إملاء مباشر بكيبورد التابلت» تحت.",
+          "no-speech": "مسمعتش ولا كلمة — جرّب تاني أو استخدم «إملاء مباشر بكيبورد التابلت».",
+          "audio-capture": "مفيش مايك متاح للمتصفح — استخدم «إملاء مباشر بكيبورد التابلت».",
+          network: "خدمة التعرف على الكلام مش متاحة دلوقتي — استخدم «إملاء مباشر بكيبورد التابلت».",
+        };
+        const msg = messages[code] || `تعذر التقاط الصوت (${code}).`;
+        showVoiceSupportNotice(msg);
+        showToast(msg);
       };
       rec.onend = () => {
-        active = false;
-        els.voiceCursorMicBtn.classList.remove("btn-danger-outline");
-        if (els.voiceCursorMicText) els.voiceCursorMicText.textContent = "ابدأ الإملاء";
-        if (els.voiceCursorBadge && els.voiceCursorBadge.textContent.startsWith("LISTENING")) {
-          els.voiceCursorBadge.textContent = `READY // ${state.voiceCursorLang}`;
-        }
+        resetMicUi();
       };
       try {
         rec.start();
       } catch (err) {
-        active = false;
+        resetMicUi();
         showToast(`تعذر بدء الميكروفون: ${err.message}`);
       }
     });
   })();
+
+  // =========================================================================
+  // Wave 5: Free "إملاء مباشر بكيبورد التابلت" (Gboard voice typing -> /api/v1/input)
+  // Works on HTTP LAN without Web Speech API or HTTPS; supports Arabic + English.
+  // =========================================================================
+  const keyboardDictation = {
+    autoTimer: null,
+    sending: false,
+    pending: false,
+    composing: false,
+  };
+
+  function setKeyboardDictationStatus(message) {
+    if (els.keyboardDictationStatus) els.keyboardDictationStatus.textContent = message;
+  }
+
+  function clearKeyboardDictationTimer() {
+    if (keyboardDictation.autoTimer) {
+      clearTimeout(keyboardDictation.autoTimer);
+      keyboardDictation.autoTimer = null;
+    }
+  }
+
+  async function flushKeyboardDictation(auto = false) {
+    clearKeyboardDictationTimer();
+    if (!els.keyboardDictationInput) return false;
+    const raw = els.keyboardDictationInput.value;
+    const text = raw.trim();
+    if (!text) {
+      if (!auto) {
+        setKeyboardDictationStatus("اكتب أو اتكلم الأول وبعدين ابعت للمؤشر.");
+        els.keyboardDictationInput.focus();
+      }
+      return false;
+    }
+    if (keyboardDictation.sending) {
+      keyboardDictation.pending = true;
+      return false;
+    }
+    keyboardDictation.sending = true;
+    if (els.keyboardDictationSendBtn) els.keyboardDictationSendBtn.disabled = true;
+    setKeyboardDictationStatus("جاري الإرسال للمؤشر...");
+    try {
+      const outgoing = auto && !/\s$/.test(raw) ? `${text} ` : text;
+      await sendInputTypeText(outgoing);
+      const current = els.keyboardDictationInput.value;
+      if (current === raw) {
+        els.keyboardDictationInput.value = "";
+      } else if (current.startsWith(raw)) {
+        els.keyboardDictationInput.value = current.slice(raw.length);
+      } else {
+        const idx = current.indexOf(raw);
+        if (idx >= 0) {
+          els.keyboardDictationInput.value = current.slice(0, idx) + current.slice(idx + raw.length);
+        }
+      }
+      const sentChars = Array.from(text).length;
+      setKeyboardDictationStatus(`تم الإرسال للمؤشر (${sentChars} حرف) — كمّل كلامك عادي.`);
+      if (els.voiceCursorBadge) {
+        els.voiceCursorBadge.textContent = `SENT (${sentChars}) // ${state.voiceCursorLang}`;
+      }
+      return true;
+    } catch (err) {
+      setKeyboardDictationStatus(`تعذر الإرسال: ${err.message}`);
+      showToast(`تعذر إرسال الإملاء: ${err.message}`);
+      return false;
+    } finally {
+      keyboardDictation.sending = false;
+      if (els.keyboardDictationSendBtn) els.keyboardDictationSendBtn.disabled = false;
+      if (keyboardDictation.pending) {
+        keyboardDictation.pending = false;
+        queueKeyboardDictation();
+      }
+    }
+  }
+
+  function queueKeyboardDictation() {
+    clearKeyboardDictationTimer();
+    if (!els.keyboardDictationInput) return;
+    if (keyboardDictation.composing) {
+      setKeyboardDictationStatus("جاري التعرف على الكلام… سيتم الإرسال بعد ثبات الجملة.");
+      return;
+    }
+    const val = els.keyboardDictationInput.value;
+    if (!val.trim()) {
+      setKeyboardDictationStatus("جاهز — اكتب أو اتكلم بكيبورد التابلت والنص هيتبعت فوراً عند المؤشر.");
+      return;
+    }
+    const autoOn = !els.keyboardDictationAutoToggle || els.keyboardDictationAutoToggle.checked;
+    if (!autoOn) {
+      setKeyboardDictationStatus("اضغط «إرسال فوري للمؤشر» لما تخلص الكلام.");
+      return;
+    }
+    setKeyboardDictationStatus("جاري الكتابة… هيتبعت تلقائياً بعد الجملة أو أول وقفة قصيرة.");
+    if (/[.!?؟…۔\n]\s*$/.test(val)) {
+      flushKeyboardDictation(true);
+      return;
+    }
+    keyboardDictation.autoTimer = setTimeout(() => {
+      keyboardDictation.autoTimer = null;
+      if (els.keyboardDictationInput && els.keyboardDictationInput.value.trim()) {
+        flushKeyboardDictation(true);
+      }
+    }, 1600);
+  }
+
+  if (els.keyboardDictationInput) {
+    els.keyboardDictationInput.addEventListener("input", () => {
+      queueKeyboardDictation();
+    });
+    els.keyboardDictationInput.addEventListener("compositionstart", () => {
+      keyboardDictation.composing = true;
+      clearKeyboardDictationTimer();
+      setKeyboardDictationStatus("جاري التعرف على الكلام… سيتم الإرسال بعد ثبات الجملة.");
+    });
+    els.keyboardDictationInput.addEventListener("compositionend", () => {
+      keyboardDictation.composing = false;
+      queueKeyboardDictation();
+    });
+    els.keyboardDictationInput.addEventListener("keydown", (ev) => {
+      if (ev.isComposing || ev.keyCode === 229) return;
+      if (ev.key === "Enter" && !ev.shiftKey) {
+        ev.preventDefault();
+        flushKeyboardDictation(false);
+      }
+    });
+  }
+  if (els.keyboardDictationSendBtn) {
+    els.keyboardDictationSendBtn.addEventListener("click", () => flushKeyboardDictation(false));
+  }
+  if (els.keyboardDictationClearBtn) {
+    els.keyboardDictationClearBtn.addEventListener("click", () => {
+      clearKeyboardDictationTimer();
+      if (els.keyboardDictationInput) {
+        els.keyboardDictationInput.value = "";
+        els.keyboardDictationInput.focus();
+      }
+      setKeyboardDictationStatus("اتمسح — ابدأ كلام جديد وقت ما تحب.");
+    });
+  }
+  if (els.keyboardDictationAutoToggle) {
+    els.keyboardDictationAutoToggle.addEventListener("change", () => {
+      if (els.keyboardDictationAutoToggle.checked) {
+        queueKeyboardDictation();
+        showToast("اتفعّل البث التلقائي بعد كل جملة");
+      } else {
+        clearKeyboardDictationTimer();
+        setKeyboardDictationStatus("البث التلقائي مقفول — اضغط «إرسال فوري للمؤشر» بنفسك.");
+      }
+    });
+  }
+  refreshSpeechAvailabilityUi();
 
   // =========================================================================
   // View 3: Stream Deck & Inline Visual Editor
@@ -1497,8 +1808,22 @@
     }
   }
 
+  const DECK_CATEGORIES = ["all", "system", "study", "media"];
+
+  function syncDeckCategoryFilters() {
+    if (!els.deckCategoryFilters) return;
+    els.deckCategoryFilters.querySelectorAll("[data-deck-category]").forEach((btn) => {
+      const active = btn.dataset.deckCategory === state.deckCategory;
+      btn.classList.toggle("active", active);
+      btn.setAttribute("aria-pressed", active ? "true" : "false");
+    });
+  }
+
   function renderDeck() {
     const pages = state.deckConfig.pages || [];
+    if (!DECK_CATEGORIES.includes(state.deckCategory)) {
+      state.deckCategory = "all";
+    }
     els.deckPageTabs.innerHTML = pages
       .map(
         (p, idx) =>
@@ -1513,20 +1838,35 @@
       });
     });
 
+    syncDeckCategoryFilters();
+
     const page = pages[state.deckPageIndex];
-    if (!page || !page.buttons || !page.buttons.length) {
+    const allButtons = page && Array.isArray(page.buttons) ? page.buttons : [];
+    if (!page || !allButtons.length) {
       els.deckGrid.innerHTML = `<div class="card" style="grid-column: 1 / -1;">${renderEmptyState(
         "لسه مفيش أزرار في الصفحة دي؟",
         "افتح «تعديل الأزرار» وضيف أول اختصار تحبه.",
         "default"
       )}</div>`;
     } else {
-      els.deckGrid.innerHTML = page.buttons
-        .map((btn) => {
-          const tint = ["yellow", "blue", "teal", "neutral"].includes(btn.tint) ? btn.tint : "neutral";
-          const subtitle = (btn.payload && btn.payload.subtitle) || `${btn.kind} // ${btn.action}`;
-          return `
-            <button type="button" class="deck-tile" data-run-button="${escapeHtml(btn.id)}">
+      const visibleButtons =
+        state.deckCategory === "all"
+          ? allButtons
+          : allButtons.filter((btn) => (btn.category || "") === state.deckCategory);
+
+      if (!visibleButtons.length) {
+        els.deckGrid.innerHTML = `<div class="card" style="grid-column: 1 / -1;">${renderEmptyState(
+          "مفيش أزرار في الفئة دي",
+          "جرّب فئة تانية أو ارجع لـ «الكل» عشان تشوف كل الاختصارات.",
+          "default"
+        )}</div>`;
+      } else {
+        els.deckGrid.innerHTML = visibleButtons
+          .map((btn) => {
+            const tint = ["yellow", "blue", "teal", "neutral"].includes(btn.tint) ? btn.tint : "neutral";
+            const subtitle = (btn.payload && btn.payload.subtitle) || `${btn.kind} // ${btn.action}`;
+            return `
+            <button type="button" class="deck-tile" data-run-button="${escapeHtml(btn.id)}" data-category="${escapeHtml(btn.category || "")}">
               <div class="deck-tile-top">
                 <span class="icon-box-40 tint-${tint}">${renderIconSvg(btn.icon)}</span>
                 <span class="deck-tile-title">${escapeHtml(btn.label)}</span>
@@ -1534,8 +1874,9 @@
               <span class="deck-tile-sub">${escapeHtml(subtitle)}</span>
             </button>
           `;
-        })
-        .join("");
+          })
+          .join("");
+      }
 
       els.deckGrid.querySelectorAll("[data-run-button]").forEach((tile) => {
         tile.addEventListener("click", async () => {
@@ -1566,6 +1907,12 @@
     }
 
     const kindOptions = ["macro", "media", "hotkey", "power", "open_url"];
+    const categoryOptions = [
+      { v: "", l: "غير مصنّف" },
+      { v: "system", l: "النوافذ والنظام" },
+      { v: "study", l: "الدراسة والتصفح" },
+      { v: "media", l: "الميديا والشاشة" },
+    ];
     const tintOptions = [
       { v: "yellow", l: "أصفر" },
       { v: "blue", l: "أزرق" },
@@ -1591,6 +1938,12 @@
           <label class="field-label">
             <span>الأمر / الرابط</span>
             <input type="text" class="text-input mono ltr deck-f-action" value="${escapeHtml(b.action)}" />
+          </label>
+          <label class="field-label">
+            <span>الفئة</span>
+            <select class="select-input deck-f-category">
+              ${categoryOptions.map((c) => `<option value="${c.v}" ${(b.category || "") === c.v ? "selected" : ""}>${c.l}</option>`).join("")}
+            </select>
           </label>
           <label class="field-label">
             <span>اللون</span>
@@ -1625,6 +1978,16 @@
     if (state.deckEditOpen) renderDeckEditor();
   });
 
+  if (els.deckCategoryFilters) {
+    els.deckCategoryFilters.addEventListener("click", (evt) => {
+      const btn = evt.target.closest("[data-deck-category]");
+      if (!btn) return;
+      const next = btn.dataset.deckCategory;
+      state.deckCategory = DECK_CATEGORIES.includes(next) ? next : "all";
+      renderDeck();
+    });
+  }
+
   els.deckAddBtn.addEventListener("click", () => {
     const page = (state.deckConfig.pages || [])[state.deckPageIndex];
     if (!page) return;
@@ -1635,6 +1998,7 @@
       tint: "yellow",
       kind: "media",
       action: "ping_sound",
+      category: ["system", "study", "media"].includes(state.deckCategory) ? state.deckCategory : "media",
       payload: {},
     });
     renderDeck();
@@ -1648,6 +2012,7 @@
         page.buttons[idx].label = row.querySelector(".deck-f-label").value.trim() || "زر";
         page.buttons[idx].kind = row.querySelector(".deck-f-kind").value;
         page.buttons[idx].action = row.querySelector(".deck-f-action").value.trim() || "ping_sound";
+        page.buttons[idx].category = row.querySelector(".deck-f-category").value;
         page.buttons[idx].tint = row.querySelector(".deck-f-tint").value;
         page.buttons[idx].icon = row.querySelector(".deck-f-icon").value;
       });
@@ -2367,10 +2732,14 @@
       this.ctx = null;
       this.gainNode = null;
       this.workletNode = null;
+      this.mediaStreamDest = null;
+      this.audioSinkEl = null;
+      this.mediaElementActive = false;
       this.workletLoaded = false;
       this.ws = null;
       this.wakeLock = null;
       this.playing = false;
+      this.paused = false;
       this.engine = "idle";
       this.sampleRate = 48000;
       this.channels = 2;
@@ -2379,6 +2748,10 @@
       this.targetLeadSec = 0.025;
       this.maxDriftSec = 0.075;
       this.fallbackDrops = 0;
+      this._onForeground = () => this.handleForegroundResume();
+      document.addEventListener("visibilitychange", this._onForeground);
+      window.addEventListener("pageshow", this._onForeground);
+      window.addEventListener("focus", this._onForeground);
       this.updateSecureNotice();
     }
 
@@ -2386,6 +2759,90 @@
       const insecure = !window.isSecureContext;
       if (els.audioInsecureNotice) {
         els.audioInsecureNotice.classList.toggle("hidden", !insecure);
+      }
+    }
+
+    ensureAudioSinkElement() {
+      if (this.audioSinkEl) return this.audioSinkEl;
+      let el = els.audioSinkEl || document.getElementById("audioRelaySink");
+      if (!el) {
+        el = document.createElement("audio");
+        el.id = "audioRelaySink";
+        el.setAttribute("playsinline", "");
+        el.setAttribute("webkit-playsinline", "");
+        el.setAttribute("aria-hidden", "true");
+        el.className = "audio-sink";
+        el.preload = "none";
+        document.body.appendChild(el);
+        els.audioSinkEl = el;
+      }
+      this.audioSinkEl = el;
+      return el;
+    }
+
+    useDirectOutputSync() {
+      if (!this.ctx || !this.gainNode) return;
+      this.mediaElementActive = false;
+      try {
+        this.gainNode.disconnect();
+      } catch (err) {
+        console.debug("gain disconnect:", err);
+      }
+      try {
+        this.gainNode.connect(this.ctx.destination);
+      } catch (err) {
+        console.debug("gain direct connect:", err);
+      }
+    }
+
+    ensureMediaOutputSync() {
+      if (!this.ctx || !this.gainNode) return false;
+      if (typeof this.ctx.createMediaStreamDestination !== "function") {
+        this.useDirectOutputSync();
+        return false;
+      }
+      try {
+        if (!this.mediaStreamDest) {
+          this.mediaStreamDest = this.ctx.createMediaStreamDestination();
+        }
+        const sink = this.ensureAudioSinkElement();
+        if (!sink) {
+          this.useDirectOutputSync();
+          return false;
+        }
+        if (sink.srcObject !== this.mediaStreamDest.stream) {
+          sink.srcObject = this.mediaStreamDest.stream;
+        }
+        try {
+          this.gainNode.disconnect();
+        } catch (err) {
+          console.debug("gain disconnect media:", err);
+        }
+        this.gainNode.connect(this.mediaStreamDest);
+        this.mediaElementActive = true;
+        return true;
+      } catch (err) {
+        console.debug("media stream destination fallback:", err);
+        this.useDirectOutputSync();
+        return false;
+      }
+    }
+
+    playAudioSinkSync() {
+      if (!this.mediaElementActive || !this.audioSinkEl) return;
+      try {
+        this.audioSinkEl.muted = false;
+        this.audioSinkEl.volume = 1;
+        const playResult = this.audioSinkEl.play();
+        if (playResult && typeof playResult.catch === "function") {
+          playResult.catch((err) => {
+            console.debug("audio sink play fallback:", err);
+            this.useDirectOutputSync();
+          });
+        }
+      } catch (err) {
+        console.debug("audio sink play error:", err);
+        this.useDirectOutputSync();
       }
     }
 
@@ -2399,13 +2856,116 @@
         this.ctx = new AudioCtx({ latencyHint: "interactive" });
         this.gainNode = this.ctx.createGain();
         this.gainNode.gain.value = this.gain;
-        this.gainNode.connect(this.ctx.destination);
+        this.mediaStreamDest = null;
+        this.audioSinkEl = null;
+        this.mediaElementActive = false;
         this.workletLoaded = false;
+        this.ctx.onstatechange = () => {
+          if (
+            this.playing &&
+            !this.paused &&
+            this.ctx &&
+            this.ctx.state === "suspended" &&
+            document.visibilityState === "visible"
+          ) {
+            this.ctx.resume().catch((err) => console.debug("audio statechange resume:", err));
+          }
+        };
+      }
+      if (!this.mediaElementActive) {
+        this.ensureMediaOutputSync();
       }
       if (this.ctx.state === "suspended") {
         this.ctx.resume().catch((err) => console.debug("audio resume:", err));
       }
       return this.ctx;
+    }
+
+    handleForegroundResume() {
+      if (!this.playing || this.paused || !this.ctx) return;
+      if (document.visibilityState !== "visible") return;
+      if (this.ctx.state !== "running") {
+        this.ctx.resume().catch((err) => console.debug("audio foreground resume:", err));
+      }
+      this.playAudioSinkSync();
+    }
+
+    setMediaSessionPlaybackState(stateName) {
+      if (!("mediaSession" in navigator)) return;
+      try {
+        navigator.mediaSession.playbackState = stateName;
+      } catch (err) {
+        console.debug("mediaSession state:", err);
+      }
+    }
+
+    configureMediaSessionHandlers() {
+      if (!("mediaSession" in navigator)) return;
+      const handlers = {
+        play: () => this.resumePlayback(),
+        pause: () => this.pausePlayback(),
+        stop: () => this.stop(true),
+      };
+      for (const [action, handler] of Object.entries(handlers)) {
+        try {
+          navigator.mediaSession.setActionHandler(action, handler);
+        } catch (err) {
+          console.debug(`mediaSession ${action}:`, err);
+        }
+      }
+    }
+
+    setupMediaSession() {
+      if (!("mediaSession" in navigator) || typeof MediaMetadata === "undefined") return;
+      try {
+        navigator.mediaSession.metadata = new MediaMetadata({
+          title: "جِسر — بث صوت الكمبيوتر",
+          artist: "بث مباشر من الكمبيوتر",
+          album: "Jisr Audio Hub",
+        });
+        this.configureMediaSessionHandlers();
+        this.setMediaSessionPlaybackState("playing");
+      } catch (err) {
+        console.debug("mediaSession:", err);
+      }
+    }
+
+    pausePlayback() {
+      if (!this.playing) return;
+      this.paused = true;
+      if (this.ctx && this.ctx.state === "running") {
+        this.ctx.suspend().catch((err) => console.debug("audio pause suspend:", err));
+      }
+      if (this.audioSinkEl) {
+        try {
+          this.audioSinkEl.pause();
+        } catch (err) {
+          console.debug("audio sink pause:", err);
+        }
+      }
+      this.setMediaSessionPlaybackState("paused");
+      this.renderUi();
+    }
+
+    resumePlayback() {
+      if (!this.playing) {
+        this.startFromClick();
+        return;
+      }
+      this.paused = false;
+      if (this.ctx && this.ctx.state !== "running") {
+        this.ctx.resume().catch((err) => console.debug("audio resume playback:", err));
+      }
+      if (this.workletNode) {
+        try {
+          this.workletNode.port.postMessage({ type: "reset" });
+        } catch (err) {
+          console.debug("worklet reset on resume:", err);
+        }
+      }
+      this.playAudioSinkSync();
+      this.setMediaSessionPlaybackState("playing");
+      this.renderUi();
     }
 
     setGainPercent(pct) {
@@ -2420,25 +2980,12 @@
     }
 
     async acquireWakeLockAndMediaSession() {
+      this.setupMediaSession();
       if (navigator.wakeLock && navigator.wakeLock.request) {
         try {
           this.wakeLock = await navigator.wakeLock.request("screen");
         } catch (err) {
           console.debug("wakeLock unavailable:", err);
-        }
-      }
-      if ("mediaSession" in navigator && typeof MediaMetadata !== "undefined") {
-        try {
-          navigator.mediaSession.metadata = new MediaMetadata({
-            title: "Jisr Audio Hub",
-            artist: "Windows WASAPI Stream",
-            album: "Jisr Continuity",
-          });
-          navigator.mediaSession.playbackState = "playing";
-          navigator.mediaSession.setActionHandler("pause", () => this.stop(true));
-          navigator.mediaSession.setActionHandler("stop", () => this.stop(true));
-        } catch (err) {
-          console.debug("mediaSession:", err);
         }
       }
     }
@@ -2451,6 +2998,7 @@
       }
       if ("mediaSession" in navigator) {
         try {
+          navigator.mediaSession.metadata = null;
           navigator.mediaSession.playbackState = "none";
         } catch (err) {
           console.debug("mediaSession reset:", err);
@@ -2461,6 +3009,9 @@
     async startFromClick() {
       this.updateSecureNotice();
       const ctx = this.ensureAudioContextSync();
+      this.paused = false;
+      this.playAudioSinkSync();
+      this.setupMediaSession();
       const canWorklet = Boolean(
         window.isSecureContext && typeof AudioWorkletNode !== "undefined" && ctx.audioWorklet
       );
@@ -2662,8 +3213,17 @@
 
     async stop(notifyServer = true) {
       this.playing = false;
+      this.paused = false;
       this.nextPlayTime = 0;
       this.releaseWakeLockAndMediaSession();
+
+      if (this.audioSinkEl) {
+        try {
+          this.audioSinkEl.pause();
+        } catch (err) {
+          console.debug("audio sink stop:", err);
+        }
+      }
 
       if (this.ws) {
         const ws = this.ws;
@@ -2685,6 +3245,10 @@
         this.workletNode = null;
       }
 
+      if (this.ctx && this.ctx.state === "running") {
+        this.ctx.suspend().catch((err) => console.debug("audio stop suspend:", err));
+      }
+
       this.engine = "idle";
       this.renderUi();
 
@@ -2703,15 +3267,22 @@
 
     renderUi() {
       if (els.audioRelayBtnText) {
-        els.audioRelayBtnText.textContent = this.playing ? "إيقاف بث الصوت" : "تشغيل بث الصوت";
+        els.audioRelayBtnText.textContent = this.playing
+          ? this.paused
+            ? "استكمال بث الصوت"
+            : "إيقاف بث الصوت"
+          : "تشغيل بث الصوت";
       }
       if (els.audioRelayToggleBtn) {
-        els.audioRelayToggleBtn.classList.toggle("btn-danger-outline", this.playing);
-        els.audioRelayToggleBtn.classList.toggle("btn-selected", !this.playing);
+        const danger = this.playing && !this.paused;
+        els.audioRelayToggleBtn.classList.toggle("btn-danger-outline", danger);
+        els.audioRelayToggleBtn.classList.toggle("btn-selected", !danger);
       }
       if (els.audioEngineBadge) {
         if (!this.playing) {
           els.audioEngineBadge.textContent = window.isSecureContext ? "WORKLET READY" : "COMPAT READY";
+        } else if (this.paused) {
+          els.audioEngineBadge.textContent = "PAUSED";
         } else {
           els.audioEngineBadge.textContent = this.engine === "worklet" ? "WORKLET" : "SCHEDULER";
         }
@@ -2861,7 +3432,11 @@
   if (els.audioRelayToggleBtn) {
     els.audioRelayToggleBtn.addEventListener("click", () => {
       if (audioPlayer.playing) {
-        audioPlayer.stop(true);
+        if (audioPlayer.paused) {
+          audioPlayer.resumePlayback();
+        } else {
+          audioPlayer.stop(true);
+        }
       } else {
         audioPlayer.startFromClick();
       }
@@ -3896,43 +4471,69 @@
     });
   }
 
-  // Free Web Speech API (ar-EG)
+  // Free Web Speech API (ar-EG) — gracefully explains USB/HTTPS requirement on HTTP LAN
   (() => {
     if (!els.aiMicBtn) return;
-    const SpeechRec = window.SpeechRecognition || window.webkitSpeechRecognition;
+    const SpeechRec = getSpeechRecognitionCtor();
     let recognition = null;
     let listening = false;
 
     els.aiMicBtn.addEventListener("click", () => {
-      if (!SpeechRec) {
-        showToast("المتصفح مش بيدعم الإملاء الصوتي — اكتب أمرك مباشرة");
+      const reason = speechRecognitionUnavailableReason();
+      if (reason) {
+        showAiMicNotice(reason);
+        showToast(reason);
+        if (els.aiPromptInput) els.aiPromptInput.focus();
         return;
       }
       if (listening && recognition) {
-        recognition.stop();
+        try {
+          recognition.stop();
+        } catch (err) {
+          console.debug("ai speech stop:", err);
+        }
         return;
       }
       recognition = new SpeechRec();
       recognition.lang = "ar-EG";
       recognition.interimResults = false;
+      recognition.continuous = false;
       recognition.maxAlternatives = 1;
 
       recognition.onstart = () => {
         listening = true;
+        if (els.aiMicNotice) els.aiMicNotice.classList.add("hidden");
         els.aiMicBtn.classList.add("is-active");
         els.aiModeBadge.textContent = "بسمعك (ar-EG)...";
       };
       recognition.onresult = (ev) => {
-        const transcript = ev.results && ev.results[0] && ev.results[0][0]
-          ? ev.results[0][0].transcript
-          : "";
+        let transcript = "";
+        if (ev.results && ev.results.length) {
+          for (let i = 0; i < ev.results.length; i++) {
+            const result = ev.results[i];
+            if (!result) continue;
+            if (result.isFinal || i === ev.results.length - 1) {
+              if (result[0] && result[0].transcript) transcript += result[0].transcript;
+            }
+          }
+        }
+        transcript = transcript.trim();
         if (transcript) {
           els.aiPromptInput.value = transcript;
           submitAiPrompt(transcript);
         }
       };
-      recognition.onerror = () => {
-        showToast("مقدرتش ألقط الصوت، جرّب تاني أو اكتب الأمر");
+      recognition.onerror = (ev) => {
+        const code = (ev && ev.error) || "mic";
+        if (code === "aborted") return;
+        const msg =
+          code === "not-allowed" || code === "service-not-allowed"
+            ? "الإملاء بالمايك المباشر يحتاج USB أو HTTPS أو إذن الميكروفون — استخدم مايك كيبورد أندرويد في خانة الأمر."
+            : code === "no-speech"
+              ? "مسمعتش ولا كلمة، جرّب تاني أو اكتب الأمر."
+              : "مقدرتش ألقط الصوت، جرّب تاني أو اكتب الأمر";
+        showAiMicNotice(msg);
+        showToast(msg);
       };
       recognition.onend = () => {
         listening = false;

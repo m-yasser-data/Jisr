@@ -1,6 +1,300 @@
 {
   "pages": [
     {
+      "id": "quick-shortcuts",
+      "title": "اختصارات سريعة",
+      "buttons": [
+        {
+          "id": "btn_win_d",
+          "label": "إظهار سطح المكتب",
+          "icon": "monitor",
+          "tint": "blue",
+          "kind": "hotkey",
+          "action": "win_d",
+          "category": "system",
+          "payload": {
+            "subtitle": "Win+D — تصغير كل النوافذ فوراً"
+          }
+        },
+        {
+          "id": "btn_screenshot",
+          "label": "لقطة شاشة",
+          "icon": "camera",
+          "tint": "teal",
+          "kind": "hotkey",
+          "action": "win_shift_s",
+          "category": "system",
+          "payload": {
+            "subtitle": "Win+Shift+S — قصاصة الشاشة"
+          }
+        },
+        {
+          "id": "btn_snap_right",
+          "label": "تقسيم النافذة يمين",
+          "icon": "panel-right",
+          "tint": "blue",
+          "kind": "hotkey",
+          "action": "win_right",
+          "category": "system",
+          "payload": {
+            "subtitle": "Win+→ — تثبيت النافذة يمين"
+          }
+        },
+        {
+          "id": "btn_snap_left",
+          "label": "تقسيم النافذة يسار",
+          "icon": "panel-left",
+          "tint": "blue",
+          "kind": "hotkey",
+          "action": "win_left",
+          "category": "system",
+          "payload": {
+            "subtitle": "Win+← — تثبيت النافذة يسار"
+          }
+        },
+        {
+          "id": "btn_alt_tab",
+          "label": "تبديل النافذة",
+          "icon": "app-window",
+          "tint": "neutral",
+          "kind": "hotkey",
+          "action": "alt_tab",
+          "category": "system",
+          "payload": {
+            "subtitle": "Alt+Tab — تنقل سريع بين النوافذ"
+          }
+        },
+        {
+          "id": "btn_win_tab",
+          "label": "عرض المهام",
+          "icon": "layers",
+          "tint": "neutral",
+          "kind": "hotkey",
+          "action": "win_tab",
+          "category": "system",
+          "payload": {
+            "subtitle": "Win+Tab — Task View"
+          }
+        },
+        {
+          "id": "btn_vdesk_next",
+          "label": "سطح مكتب افتراضي تالي",
+          "icon": "chevron-right",
+          "tint": "teal",
+          "kind": "hotkey",
+          "action": "ctrl_win_right",
+          "category": "system",
+          "payload": {
+            "subtitle": "Ctrl+Win+→ — Desktop التالي"
+          }
+        },
+        {
+          "id": "btn_vdesk_prev",
+          "label": "سطح مكتب افتراضي سابق",
+          "icon": "chevron-left",
+          "tint": "teal",
+          "kind": "hotkey",
+          "action": "ctrl_win_left",
+          "category": "system",
+          "payload": {
+            "subtitle": "Ctrl+Win+← — Desktop السابق"
+          }
+        },
+        {
+          "id": "btn_task_manager",
+          "label": "مدير المهام",
+          "icon": "activity",
+          "tint": "yellow",
+          "kind": "hotkey",
+          "action": "ctrl_shift_esc",
+          "category": "system",
+          "payload": {
+            "subtitle": "Ctrl+Shift+Esc — Task Manager"
+          }
+        },
+        {
+          "id": "btn_new_tab",
+          "label": "تبويب جديد",
+          "icon": "plus",
+          "tint": "blue",
+          "kind": "hotkey",
+          "action": "ctrl_t",
+          "category": "study",
+          "payload": {
+            "subtitle": "Ctrl+T — تبويب جديد"
+          }
+        },
+        {
+          "id": "btn_reopen_tab",
+          "label": "استرجاع تبويب مقفول",
+          "icon": "rotate-ccw",
+          "tint": "blue",
+          "kind": "hotkey",
+          "action": "ctrl_shift_t",
+          "category": "study",
+          "payload": {
+            "subtitle": "Ctrl+Shift+T — إعادة فتح آخر تبويب"
+          }
+        },
+        {
+          "id": "btn_fullscreen",
+          "label": "ملء الشاشة",
+          "icon": "maximize",
+          "tint": "teal",
+          "kind": "hotkey",
+          "action": "f11",
+          "category": "study",
+          "payload": {
+            "subtitle": "F11 — تشغيل/إيقاف ملء الشاشة"
+          }
+        },
+        {
+          "id": "btn_copy",
+          "label": "نسخ",
+          "icon": "copy",
+          "tint": "neutral",
+          "kind": "hotkey",
+          "action": "ctrl_c",
+          "category": "study",
+          "payload": {
+            "subtitle": "Ctrl+C — نسخ التحديد"
+          }
+        },
+        {
+          "id": "btn_paste",
+          "label": "لصق",
+          "icon": "clipboard",
+          "tint": "neutral",
+          "kind": "hotkey",
+          "action": "ctrl_v",
+          "category": "study",
+          "payload": {
+            "subtitle": "Ctrl+V — لصق"
+          }
+        },
+        {
+          "id": "btn_undo",
+          "label": "تراجع",
+          "icon": "undo",
+          "tint": "neutral",
+          "kind": "hotkey",
+          "action": "ctrl_z",
+          "category": "study",
+          "payload": {
+            "subtitle": "Ctrl+Z — تراجع"
+          }
+        },
+        {
+          "id": "btn_find",
+          "label": "بحث",
+          "icon": "search",
+          "tint": "yellow",
+          "kind": "hotkey",
+          "action": "ctrl_f",
+          "category": "study",
+          "payload": {
+            "subtitle": "Ctrl+F — بحث داخل الصفحة"
+          }
+        },
+        {
+          "id": "btn_zoom_in",
+          "label": "تكبير",
+          "icon": "zoom-in",
+          "tint": "teal",
+          "kind": "hotkey",
+          "action": "ctrl_zoom_in",
+          "category": "study",
+          "payload": {
+            "subtitle": "Ctrl+= — تكبير العرض"
+          }
+        },
+        {
+          "id": "btn_zoom_out",
+          "label": "تصغير",
+          "icon": "zoom-out",
+          "tint": "teal",
+          "kind": "hotkey",
+          "action": "ctrl_zoom_out",
+          "category": "study",
+          "payload": {
+            "subtitle": "Ctrl+- — تصغير العرض"
+          }
+        },
+        {
+          "id": "btn_media_play",
+          "label": "تشغيل / إيقاف الميديا",
+          "icon": "play",
+          "tint": "yellow",
+          "kind": "media",
+          "action": "media_play_pause",
+          "category": "media",
+          "payload": {
+            "subtitle": "Media Play/Pause"
+          }
+        },
+        {
+          "id": "btn_media_next",
+          "label": "التالي",
+          "icon": "skip-forward",
+          "tint": "blue",
+          "kind": "media",
+          "action": "media_next",
+          "category": "media",
+          "payload": {
+            "subtitle": "المقطع التالي"
+          }
+        },
+        {
+          "id": "btn_media_prev",
+          "label": "السابق",
+          "icon": "skip-back",
+          "tint": "blue",
+          "kind": "media",
+          "action": "media_prev",
+          "category": "media",
+          "payload": {
+            "subtitle": "المقطع السابق"
+          }
+        },
+        {
+          "id": "btn_volume_mute",
+          "label": "كتم / تشغيل الصوت",
+          "icon": "volume-x",
+          "tint": "neutral",
+          "kind": "media",
+          "action": "volume_mute",
+          "category": "media",
+          "payload": {
+            "subtitle": "Mute / Unmute"
+          }
+        },
+        {
+          "id": "btn_screen_off",
+          "label": "إطفاء الشاشة فقط",
+          "icon": "monitor-off",
+          "tint": "teal",
+          "kind": "media",
+          "action": "screen_off",
+          "category": "media",
+          "payload": {
+            "subtitle": "الجهاز يفضل شغّال"
+          }
+        },
+        {
+          "id": "btn_ping_sound",
+          "label": "رنين للجهاز",
+          "icon": "bell",
+          "tint": "yellow",
+          "kind": "media",
+          "action": "ping_sound",
+          "category": "media",
+          "payload": {
+            "subtitle": "تنبيه صوتي سريع"
+          }
+        }
+      ]
+    },
+    {
       "id": "smart-routines",
       "title": "روتين ذكي",
       "buttons": [
@@ -11,6 +305,7 @@
           "tint": "yellow",
           "kind": "macro",
           "action": "cinema_sleep",
+          "category": "media",
           "payload": {
             "subtitle": "خفض الصوت + إطفاء الشاشة + إغلاق 30د"
           }
@@ -22,6 +317,7 @@
           "tint": "blue",
           "kind": "macro",
           "action": "night_render",
+          "category": "system",
           "payload": {
             "subtitle": "يقظة ثم إغلاق عند هدوء المعالج <12%"
           }
@@ -33,6 +329,7 @@
           "tint": "teal",
           "kind": "macro",
           "action": "instant_privacy",
+          "category": "system",
           "payload": {
             "subtitle": "كتم الصوت + قفل + إطفاء الشاشة"
           }
@@ -44,69 +341,10 @@
           "tint": "neutral",
           "kind": "macro",
           "action": "deep_focus",
+          "category": "study",
           "payload": {
             "subtitle": "وضع اليقظة وإلغاء الحارس الذكي"
           }
-        }
-      ]
-    },
-    {
-      "id": "media-control",
-      "title": "وسائط وتحكم",
-      "buttons": [
-        {
-          "id": "btn_media_play",
-          "label": "تشغيل / إيقاف",
-          "icon": "play",
-          "tint": "yellow",
-          "kind": "media",
-          "action": "media_play_pause",
-          "payload": {}
-        },
-        {
-          "id": "btn_media_next",
-          "label": "التالي",
-          "icon": "skip-forward",
-          "tint": "blue",
-          "kind": "media",
-          "action": "media_next",
-          "payload": {}
-        },
-        {
-          "id": "btn_media_prev",
-          "label": "السابق",
-          "icon": "skip-back",
-          "tint": "blue",
-          "kind": "media",
-          "action": "media_prev",
-          "payload": {}
-        },
-        {
-          "id": "btn_volume_mute",
-          "label": "كتم الصوت",
-          "icon": "volume-x",
-          "tint": "neutral",
-          "kind": "media",
-          "action": "volume_mute",
-          "payload": {}
-        },
-        {
-          "id": "btn_screen_off",
-          "label": "إطفاء الشاشة",
-          "icon": "monitor-off",
-          "tint": "teal",
-          "kind": "media",
-          "action": "screen_off",
-          "payload": {}
-        },
-        {
-          "id": "btn_ping_sound",
-          "label": "رنين للجهاز",
-          "icon": "bell",
-          "tint": "yellow",
-          "kind": "media",
-          "action": "ping_sound",
-          "payload": {}
         }
       ]
     }

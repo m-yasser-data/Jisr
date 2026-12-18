@@ -11,16 +11,16 @@
   --surface: #131924;
   --surface-hover: #1B2332;
   --surface-selected: #1B2A44;
-  --border: rgba(255, 255, 255, 0.08);
-  --border-interactive: #3E4E68;
+  --border: rgba(255, 255, 255, 0.11);
+  --border-interactive: #566987;
   --accent: #38BDF8;
   --accent-hover: #7DD3FC;
   --accent-ink: #7DD3FC;
   --on-accent: #081018;
   --text-primary: #F1F5F9;
-  --text-body: #CBD5E1;
-  --text-secondary: #94A3B8;
-  --text-placeholder: #8899AE;
+  --text-body: #D3DDE9;
+  --text-secondary: #A5B4C8;
+  --text-placeholder: #90A2B8;
 
   /* Tints for 40x40px icon boxes */
   --tint-yellow: rgba(250, 204, 21, 0.14);
@@ -57,16 +57,16 @@
   --surface: #FFFFFF;
   --surface-hover: #F1F5F9;
   --surface-selected: #E8F0FE;
-  --border: #DCE2EC;
-  --border-interactive: #7B8BA3;
+  --border: #CBD5E1;
+  --border-interactive: #6B7C95;
   --accent: #1D4ED8;
   --accent-hover: #1E40AF;
   --accent-ink: #1E40AF;
   --on-accent: #FFFFFF;
   --text-primary: #0F172A;
   --text-body: #1E293B;
-  --text-secondary: #475569;
-  --text-placeholder: #5B6B82;
+  --text-secondary: #44546A;
+  --text-placeholder: #55657C;
 
   --tint-yellow: #FEF3C7;
   --tint-blue: #DBEAFE;
@@ -108,14 +108,14 @@
   --fs-meta: clamp(0.8125rem, 0.78rem + 0.12vw, 0.9rem);
 
   /* Spacing & Radii */
-  --page-pad: 26px;
-  --grid-gap: 12px;
+  --page-pad: 28px;
+  --grid-gap: 16px;
   --sidebar-width: 252px;
   --sidebar-pad-inline: 16px;
-  --radius-card: 16px;
-  --radius-control: 12px;
+  --radius-card: 14px;
+  --radius-control: 10px;
   --radius-icon: 10px;
-  --touch-min: 44px;
+  --touch-min: 46px;
 }
 
 html:not(.theme-ready) *,
@@ -356,7 +356,7 @@ body {
   padding: var(--page-pad);
   display: flex;
   flex-direction: column;
-  gap: 20px;
+  gap: 24px;
 }
 
 /* Content Header: Title at start, Tools at end */
@@ -364,7 +364,7 @@ body {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 16px;
+  gap: 18px;
   flex-wrap: wrap;
 }
 
@@ -381,22 +381,57 @@ body {
 }
 
 .page-subtitle {
-  margin: 4px 0 0 0;
+  margin: 6px 0 0 0;
   color: var(--text-secondary);
   font-size: var(--fs-meta);
+  line-height: 1.6;
 }
 
 .header-tools {
   display: flex;
   align-items: center;
-  gap: var(--grid-gap);
+  justify-content: flex-end;
+  gap: 10px;
+  flex-wrap: wrap;
+  min-width: 0;
+}
+
+.status-cluster {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex-wrap: wrap;
+  padding: 3px;
+  background-color: var(--bg-subtle);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-control);
+}
+
+.status-cluster .status-pill {
+  min-height: 34px;
+  padding-inline: 10px;
+  padding-block: 2px;
+  background-color: transparent;
+  border-color: transparent;
+}
+
+.header-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
   flex-wrap: wrap;
 }
 
+.tool-icons {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
 .status-pill {
-  min-height: var(--touch-min);
-  padding-inline: 14px;
-  padding-block: 6px;
+  min-height: 38px;
+  padding-inline: 12px;
+  padding-block: 4px;
   border-radius: var(--radius-control);
   background-color: var(--surface);
   border: 1px solid var(--border);
@@ -499,8 +534,8 @@ body {
 .btn-icon {
   width: 48px;
   height: 48px;
-  min-width: 44px;
-  min-height: 44px;
+  min-width: 46px;
+  min-height: 46px;
   padding: 0;
   border-radius: var(--radius-control);
   border: 1px solid var(--border-interactive);
@@ -610,7 +645,7 @@ body {
 }
 
 .input-action-btn {
-  min-height: 44px;
+  min-height: var(--touch-min);
   padding-inline: 14px;
   border-radius: 10px;
   border: 1px solid var(--border-interactive);
@@ -627,9 +662,9 @@ body {
   background-color: var(--surface-hover);
 }
 
-/* Segmented Control (52px height) */
+/* Segmented Control (54px height) */
 .segmented-control {
-  min-height: 52px;
+  min-height: 54px;
   padding: 4px;
   border-radius: var(--radius-control);
   background-color: var(--bg-subtle);
@@ -641,9 +676,9 @@ body {
 }
 
 .seg-btn {
-  min-height: 44px;
+  min-height: var(--touch-min);
   padding-inline: 14px;
-  border-radius: 9px;
+  border-radius: var(--radius-control);
   border: none;
   background: transparent;
   color: var(--text-secondary);
@@ -738,7 +773,7 @@ body {
   border: 1px solid var(--border);
   border-radius: var(--radius-card);
   box-shadow: var(--shadow-card);
-  padding: 20px;
+  padding: 22px;
   min-width: 0;
 }
 
@@ -746,8 +781,8 @@ body {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 12px;
-  margin-block-end: 16px;
+  gap: 14px;
+  margin-block-end: 18px;
   flex-wrap: wrap;
 }
 
@@ -763,6 +798,170 @@ body {
   margin: 2px 0 0 0;
   color: var(--text-secondary);
   font-size: var(--fs-meta);
+  line-height: 1.6;
+}
+
+/* ==========================================================================
+   Collapsible Sections (Progressive Disclosure)
+   ========================================================================== */
+
+details.collapsible-card {
+  padding: 0;
+  overflow: hidden;
+}
+
+.collapsible-summary {
+  list-style: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  min-height: 58px;
+  padding: 16px 22px;
+  cursor: pointer;
+  user-select: none;
+  border-radius: var(--radius-card);
+  transition: background-color 140ms ease;
+}
+
+.collapsible-summary::-webkit-details-marker,
+.collapsible-inline > summary::-webkit-details-marker {
+  display: none;
+}
+
+.collapsible-summary::marker,
+.collapsible-inline > summary::marker {
+  content: "";
+}
+
+.collapsible-summary:hover {
+  background-color: var(--surface-hover);
+}
+
+.collapsible-summary:focus-visible,
+.collapsible-inline > summary:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+  border-radius: var(--radius-card);
+}
+
+.collapsible-heading {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+
+.collapsible-heading .card-sub {
+  margin: 0;
+}
+
+.collapsible-summary-tools {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.collapsible-chevron {
+  width: 34px;
+  height: 34px;
+  border-radius: 999px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  color: var(--text-secondary);
+  background-color: var(--bg-subtle);
+  border: 1px solid var(--border);
+  transition: transform 180ms ease, background-color 140ms ease, color 140ms ease;
+}
+
+.collapsible-chevron .icon {
+  width: 18px;
+  height: 18px;
+}
+
+details[open] > .collapsible-summary .collapsible-chevron {
+  transform: rotate(180deg);
+  color: var(--accent-ink);
+}
+
+.collapsible-card > .collapsible-body {
+  padding: 0 22px 22px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  min-width: 0;
+}
+
+.collapsible-card > .collapsible-body > .card-header {
+  margin-block-end: 0;
+}
+
+.collapsible-inline {
+  margin-block-start: 14px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-control);
+  background-color: var(--bg-subtle);
+  overflow: hidden;
+}
+
+.collapsible-inline > summary {
+  list-style: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  min-height: var(--touch-min);
+  padding: 10px 14px;
+  cursor: pointer;
+  user-select: none;
+  color: var(--text-body);
+  font-family: inherit;
+  font-size: var(--fs-meta);
+  font-weight: 700;
+  transition: background-color 140ms ease;
+}
+
+.collapsible-inline > summary:hover {
+  background-color: var(--surface-hover);
+}
+
+.collapsible-inline > summary .collapsible-chevron {
+  width: 28px;
+  height: 28px;
+  background-color: transparent;
+}
+
+.collapsible-inline > .collapsible-inline-body {
+  padding: 4px 14px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.collapsible-inline-body .options-split,
+.collapsible-inline-body .cmd-preview-bar {
+  margin-block: 0;
+}
+
+.collapsible-inline-body .hotkey-grid {
+  margin-block-start: 0;
+}
+
+.collapsible-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.collapsible-body > p.card-sub:first-child,
+.collapsible-body > p.card-sub:last-child {
+  margin: 0;
 }
 
 /* Top Shortcut Cards Row (~118px height, equal width, 40x40px tinted icon box) */
@@ -773,11 +972,11 @@ body {
 }
 
 .shortcut-card {
-  min-height: 118px;
+  min-height: 122px;
   background-color: var(--surface);
   border: 1px solid var(--border);
   border-radius: var(--radius-card);
-  padding: 16px;
+  padding: 18px;
   display: flex;
   align-items: center;
   gap: 14px;
@@ -850,7 +1049,7 @@ body {
 .view-panel {
   display: flex;
   flex-direction: column;
-  gap: 16px;
+  gap: 20px;
 }
 
 /* Banners */
@@ -882,6 +1081,27 @@ body {
   margin: 2px 0 0 0;
   color: var(--text-secondary);
   font-size: var(--fs-meta);
+}
+
+.inline-alert {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  margin: 0;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-inline-start: 4px solid var(--accent);
+  border-radius: var(--radius-control);
+  background-color: var(--bg-subtle);
+  color: var(--text-body);
+  font-size: var(--fs-meta);
+  line-height: 1.6;
+}
+
+.inline-alert.is-warning {
+  border-inline-start-color: var(--danger-border);
+  background-color: var(--danger-bg);
+  color: var(--text-primary);
 }
 
 /* ==========================================================================
@@ -1163,8 +1383,8 @@ body {
 
 .hotkey-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(125px, 1fr));
-  gap: var(--grid-gap);
+  grid-template-columns: repeat(auto-fill, minmax(135px, 1fr));
+  gap: 10px;
   margin-block-start: 14px;
 }
 
@@ -1194,6 +1414,12 @@ body {
    Stream Deck & Visual Editor
    ========================================================================== */
 
+.deck-toolbar-card {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
 .deck-pages-bar {
   display: flex;
   align-items: center;
@@ -1202,18 +1428,57 @@ body {
   flex-wrap: wrap;
 }
 
+.deck-filters {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  padding-block-start: 14px;
+  border-block-start: 1px solid var(--border);
+}
+
+.deck-filter-btn {
+  min-height: var(--touch-min);
+  padding-inline: 16px;
+  padding-block: 8px;
+  border-radius: var(--radius-control);
+  border: 1px solid var(--border-interactive);
+  background-color: var(--bg-subtle);
+  color: var(--text-body);
+  font-family: inherit;
+  font-size: var(--fs-meta);
+  font-weight: 700;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  cursor: pointer;
+  transition: background-color 140ms ease, border-color 140ms ease, color 140ms ease;
+}
+
+.deck-filter-btn:hover {
+  background-color: var(--surface-hover);
+  color: var(--text-primary);
+}
+
+.deck-filter-btn.active {
+  background-color: var(--surface-selected);
+  border-color: var(--accent);
+  color: var(--accent-ink);
+}
+
 .deck-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(210px, 1fr));
   gap: var(--grid-gap);
 }
 
 .deck-tile {
-  min-height: 118px;
+  min-height: 122px;
   background-color: var(--surface);
   border: 1px solid var(--border);
   border-radius: var(--radius-card);
-  padding: 16px;
+  padding: 18px;
   display: flex;
   flex-direction: column;
   justify-content: space-between;
@@ -1222,11 +1487,12 @@ body {
   cursor: pointer;
   color: var(--text-primary);
   font-family: inherit;
-  transition: background-color 140ms ease;
+  transition: background-color 140ms ease, border-color 140ms ease;
 }
 
 .deck-tile:hover {
   background-color: var(--surface-hover);
+  border-color: var(--border-interactive);
 }
 
 .deck-tile-top {
@@ -1252,11 +1518,12 @@ body {
   background-color: var(--bg);
   border: 1px solid var(--border);
   border-radius: var(--radius-control);
-  padding: 14px;
+  padding: 16px;
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
-  gap: 10px;
+  gap: 12px;
   align-items: end;
+  margin-block-end: 12px;
 }
 
 /* ==========================================================================
@@ -1590,6 +1857,58 @@ body {
 .audio-gain-row input[type="range"] {
   width: 100%;
   accent-color: var(--accent);
+}
+
+.audio-sink {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  opacity: 0;
+  pointer-events: none;
+  overflow: hidden;
+}
+
+.audio-bg-tip {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  margin: 12px 0 0 0;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-control);
+  background-color: var(--bg-subtle);
+  color: var(--text-body);
+  font-size: var(--fs-meta);
+  line-height: 1.6;
+}
+
+.audio-bg-tip .icon {
+  flex-shrink: 0;
+  margin-block-start: 2px;
+  color: var(--accent-ink);
+}
+
+.keyboard-dictation-box {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin-block-start: 14px;
+  padding: 14px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-control);
+  background-color: var(--bg-subtle);
+}
+
+.keyboard-dictation-box .textarea-input {
+  min-height: 110px;
+}
+
+.keyboard-dictation-actions {
+  justify-content: flex-start;
+}
+
+.keyboard-dictation-box .card-sub {
+  margin: 0;
 }
 
 .dropzone {
@@ -2103,8 +2422,8 @@ body {
 }
 
 .btn-ptt.is-live {
-  background-color: var(--danger-border);
-  border-color: var(--danger-border);
+  background-color: #B91C1C;
+  border-color: #B91C1C;
   color: #FFFFFF;
 }
 
@@ -2131,6 +2450,50 @@ body {
 @media (max-width: 767px) {
   :root {
     --page-pad: 16px;
+    --grid-gap: 14px;
+  }
+
+  .content-header {
+    align-items: flex-start;
+  }
+
+  .header-tools {
+    width: 100%;
+    justify-content: space-between;
+  }
+
+  .status-cluster {
+    flex: 1 1 100%;
+    justify-content: space-between;
+  }
+
+  .header-actions {
+    flex: 1 1 100%;
+    justify-content: space-between;
+  }
+
+  .card {
+    padding: 18px;
+  }
+
+  details.collapsible-card {
+    padding: 0;
+  }
+
+  .collapsible-summary {
+    padding: 14px 16px;
+  }
+
+  .collapsible-card > .collapsible-body {
+    padding: 0 16px 18px;
+  }
+
+  .deck-grid {
+    grid-template-columns: repeat(auto-fill, minmax(160px, 1fr));
+  }
+
+  .deck-filter-btn {
+    flex: 1 1 auto;
   }
 
   .app-shell {
@@ -2157,7 +2520,7 @@ body {
 
   .mobile-nav-btn {
     min-height: 52px;
-    border-radius: 12px;
+    border-radius: var(--radius-control);
     border: 1px solid transparent;
     background: transparent;
     color: var(--text-secondary);
