@@ -81,6 +81,16 @@
     nightMode: false,
     pendingAiNonce: null,
     pendingAiExpiresIn: 0,
+    pendingPowerConfirm: null,
+    pendingPowerExpiresIn: 0,
+    clipboardWs: null,
+    clipboardSnapshot: {
+      items: [],
+      privacy_paused: false,
+      privacy_pause_remaining_secs: 0,
+      blocked_secrets_count: 0,
+    },
+    voiceCursorLang: "ar-EG",
   };
 
   const $ = (id) => document.getElementById(id);
@@ -94,6 +104,7 @@
     clientRolePill: $("clientRolePill"),
     hdrCpu: $("hdrCpu"),
     hdrRam: $("hdrRam"),
+    hdrMicLivePill: $("hdrMicLivePill"),
     hdrBatteryPill: $("hdrBatteryPill"),
     hdrBattery: $("hdrBattery"),
     awakeQuickBtn: $("awakeQuickBtn"),
@@ -129,6 +140,8 @@
     termPreviewBar: $("termPreviewBar"),
     cmdPreview: $("cmdPreview"),
     copyCmdBtn: $("copyCmdBtn"),
+    executeNowBtn: $("executeNowBtn"),
+    executeNowBtnText: $("executeNowBtnText"),
     scheduleBtn: $("scheduleBtn"),
     scheduleBtnText: $("scheduleBtnText"),
     abortBtn: $("abortBtn"),
@@ -161,15 +174,50 @@
     scrollStrip: $("scrollStrip"),
     remoteTypeForm: $("remoteTypeForm"),
     remoteTypeInput: $("remoteTypeInput"),
+    voiceLangArBtn: $("voiceLangArBtn"),
+    voiceLangEnBtn: $("voiceLangEnBtn"),
+    voiceCursorForm: $("voiceCursorForm"),
+    voiceCursorMicBtn: $("voiceCursorMicBtn"),
+    voiceCursorMicText: $("voiceCursorMicText"),
+    voiceCursorInput: $("voiceCursorInput"),
+    voiceCursorSendBtn: $("voiceCursorSendBtn"),
+    voiceCursorBadge: $("voiceCursorBadge"),
     audioRelayCard: $("audioRelayCard"),
     audioEngineBadge: $("audioEngineBadge"),
     audioLatencyBadge: $("audioLatencyBadge"),
     audioInsecureNotice: $("audioInsecureNotice"),
+    audioDeviceSelect: $("audioDeviceSelect"),
+    audioDevicesRefreshBtn: $("audioDevicesRefreshBtn"),
     audioRelayToggleBtn: $("audioRelayToggleBtn"),
     audioRelayBtnText: $("audioRelayBtnText"),
     audioAutoDimToggle: $("audioAutoDimToggle"),
+    audioBitrateVal: $("audioBitrateVal"),
+    audioWorkletBufVal: $("audioWorkletBufVal"),
+    audioDroppedVal: $("audioDroppedVal"),
+    audioVuPct: $("audioVuPct"),
+    audioVuFill: $("audioVuFill"),
     audioGainRange: $("audioGainRange"),
     audioGainVal: $("audioGainVal"),
+
+    micUplinkCard: $("micUplinkCard"),
+    micLiveBadge: $("micLiveBadge"),
+    micVirtualNotice: $("micVirtualNotice"),
+    micInsecureNotice: $("micInsecureNotice"),
+    micLoopGuardNotice: $("micLoopGuardNotice"),
+    micLoopGuardText: $("micLoopGuardText"),
+    micDeviceSelect: $("micDeviceSelect"),
+    micRateSelect: $("micRateSelect"),
+    micGainRange: $("micGainRange"),
+    micGainVal: $("micGainVal"),
+    micGateRange: $("micGateRange"),
+    micGateVal: $("micGateVal"),
+    micVuPct: $("micVuPct"),
+    micVuFill: $("micVuFill"),
+    micPttBtn: $("micPttBtn"),
+    micLiveToggleBtn: $("micLiveToggleBtn"),
+    micMuteBtn: $("micMuteBtn"),
+    micSelfTestBtn: $("micSelfTestBtn"),
+    micSelfTestResult: $("micSelfTestResult"),
 
     // Deck
     deckPageTabs: $("deckPageTabs"),
@@ -181,9 +229,16 @@
     deckSaveBtn: $("deckSaveBtn"),
 
     // Continuity
+    clipWsBadge: $("clipWsBadge"),
+    clipPrivacyToggle: $("clipPrivacyToggle"),
+    clipPrivacyLabel: $("clipPrivacyLabel"),
+    oneTapPushClipBtn: $("oneTapPushClipBtn"),
     clipboardText: $("clipboardText"),
     pullClipboardBtn: $("pullClipboardBtn"),
     pushClipboardBtn: $("pushClipboardBtn"),
+    clipHistoryCount: $("clipHistoryCount"),
+    clearClipHistoryBtn: $("clearClipHistoryBtn"),
+    clipHistoryList: $("clipHistoryList"),
     openUrlForm: $("openUrlForm"),
     openUrlInput: $("openUrlInput"),
     scratchpadMeta: $("scratchpadMeta"),
@@ -297,6 +352,12 @@
     aiConfirmScrubbed: $("aiConfirmScrubbed"),
     aiConfirmExecuteBtn: $("aiConfirmExecuteBtn"),
     aiConfirmCancelBtn: $("aiConfirmCancelBtn"),
+    powerConfirmOverlay: $("powerConfirmOverlay"),
+    powerConfirmCountdown: $("powerConfirmCountdown"),
+    powerConfirmSummary: $("powerConfirmSummary"),
+    powerConfirmCmd: $("powerConfirmCmd"),
+    powerConfirmExecuteBtn: $("powerConfirmExecuteBtn"),
+    powerConfirmCancelBtn: $("powerConfirmCancelBtn"),
     toast: $("toast"),
   };
 
@@ -341,38 +402,25 @@
     return `<svg class="icon" viewBox="0 0 24 24" aria-hidden="true">${inner}</svg>`;
   }
 
-  function renderEmptyState(question, stepText, variant = "default") {
-    const palettes = {
-      default: { left: "#25869B", center: "#FFCB36", right: "#41C39F" },
-      devices: { left: "#8960DC", center: "#FFAD2F", right: "#75E6B9" },
-      notes: { left: "#FD8D83", center: "#FFCA57", right: "#D1C2E8" },
-    }[variant] || { left: "#25869B", center: "#FFCB36", right: "#41C39F" };
-
+  function renderEmptyState(question, stepText, _variant = "default") {
     return `
       <div class="empty-state">
         <div class="empty-illustrations" aria-hidden="true">
           <svg class="ill-card ill-card-left" viewBox="0 0 96 108" fill="none">
-            <ellipse cx="48" cy="100" rx="28" ry="5" fill="#05171D" opacity="0.45"/>
-            <rect x="12" y="16" width="72" height="76" rx="16" fill="${palettes.left}" stroke="#05171D" stroke-width="4"/>
-            <path d="M28 42H68M28 58H56" stroke="#05171D" stroke-width="4" stroke-linecap="round"/>
-            <path d="M18 10L20 14L24 16L20 18L18 22L16 18L12 16L16 14Z" fill="#FFFBE9" stroke="#05171D" stroke-width="2"/>
+            <rect x="12" y="16" width="72" height="76" rx="16" fill="var(--ill-card-a)" stroke="var(--ill-stroke)" stroke-width="3"/>
+            <path d="M28 42H68M28 58H56" stroke="var(--ill-ink)" stroke-width="3.5" stroke-linecap="round"/>
           </svg>
           <svg class="ill-card ill-card-right" viewBox="0 0 96 108" fill="none">
-            <ellipse cx="48" cy="100" rx="28" ry="5" fill="#05171D" opacity="0.45"/>
-            <rect x="12" y="16" width="72" height="76" rx="16" fill="${palettes.right}" stroke="#05171D" stroke-width="4"/>
-            <circle cx="48" cy="48" r="14" fill="#FFFBE9" stroke="#05171D" stroke-width="4"/>
-            <path d="M43 48L47 52L55 44" stroke="#05171D" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/>
-            <path d="M74 8L79 13" stroke="#FFCB36" stroke-width="3.5" stroke-linecap="round"/>
+            <rect x="12" y="16" width="72" height="76" rx="16" fill="var(--ill-card-c)" stroke="var(--ill-stroke)" stroke-width="3"/>
+            <circle cx="48" cy="48" r="14" fill="var(--surface)" stroke="var(--ill-stroke)" stroke-width="3"/>
+            <path d="M43 48L47 52L55 44" stroke="var(--ill-ink)" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round"/>
           </svg>
           <svg class="ill-card ill-card-center" viewBox="0 0 112 124" fill="none">
-            <ellipse cx="56" cy="114" rx="34" ry="6" fill="#05171D" opacity="0.6"/>
-            <rect x="14" y="18" width="84" height="88" rx="20" fill="${palettes.center}" stroke="#05171D" stroke-width="4.5"/>
-            <path d="M34 72C38 54 46 46 56 46C66 46 74 54 78 72" stroke="#05171D" stroke-width="5" stroke-linecap="round"/>
-            <path d="M30 72H82" stroke="#05171D" stroke-width="5" stroke-linecap="round"/>
-            <circle cx="42" cy="72" r="5" fill="#FFFBE9" stroke="#05171D" stroke-width="3.5"/>
-            <circle cx="70" cy="72" r="5" fill="#FFFBE9" stroke="#05171D" stroke-width="3.5"/>
-            <path d="M56 6L58.5 11.5L64 14L58.5 16.5L56 22L53.5 16.5L48 14L53.5 11.5Z" fill="#FFFBE9" stroke="#05171D" stroke-width="2.5"/>
-            <path d="M10 34H20M92 34H102" stroke="#FFFBE9" stroke-width="3" stroke-linecap="round" stroke-dasharray="4 4"/>
+            <rect x="14" y="18" width="84" height="88" rx="20" fill="var(--ill-card-b)" stroke="var(--ill-stroke)" stroke-width="3.5"/>
+            <path d="M34 72C38 54 46 46 56 46C66 46 74 54 78 72" stroke="var(--ill-ink)" stroke-width="4" stroke-linecap="round"/>
+            <path d="M30 72H82" stroke="var(--ill-ink)" stroke-width="4" stroke-linecap="round"/>
+            <circle cx="42" cy="72" r="5" fill="var(--surface)" stroke="var(--ill-stroke)" stroke-width="3"/>
+            <circle cx="70" cy="72" r="5" fill="var(--surface)" stroke="var(--ill-stroke)" stroke-width="3"/>
           </svg>
         </div>
         <h3 class="empty-title">${escapeHtml(question)}</h3>
@@ -382,7 +430,7 @@
   }
 
   // =========================================================================
-  // Theme Persistence (`jisr_theme`)
+  // Theme Persistence (`jisr_theme`) — Zero Flash Init
   // =========================================================================
 
   function applyTheme(theme) {
@@ -391,15 +439,16 @@
     localStorage.setItem("jisr_theme", normalized);
     const metaTheme = document.querySelector('meta[name="theme-color"]');
     if (metaTheme) {
-      metaTheme.setAttribute("content", normalized === "light" ? "#F4F8F9" : "#06090A");
+      metaTheme.setAttribute("content", normalized === "light" ? "#F4F6F9" : "#0B0E14");
     }
   }
 
   applyTheme(localStorage.getItem("jisr_theme") || "dark");
+  requestAnimationFrame(() => document.documentElement.classList.add("theme-ready"));
   els.themeToggleBtn.addEventListener("click", () => {
     const curr = document.documentElement.getAttribute("data-theme");
     applyTheme(curr === "light" ? "dark" : "light");
-    showToast(curr === "light" ? "اتفعّل الوضع الداكن" : "اتفعّل الوضع الفاتح");
+    showToast(curr === "light" ? "تم تفعيل الوضع الليلي" : "تم تفعيل الوضع النهاري");
   });
 
   // =========================================================================
@@ -450,6 +499,7 @@
   }
 
   let audioPlayer = null;
+  let micUplink = null;
 
   function showPanicOverlay() {
     els.panicOverlay.classList.remove("hidden");
@@ -460,13 +510,36 @@
     if (audioPlayer && audioPlayer.playing) {
       audioPlayer.stop(false);
     }
+    if (micUplink) {
+      micUplink.forceStopLocal();
+    }
     if (state.filesWs) {
-      try { state.filesWs.close(); } catch {}
+      try {
+        state.filesWs.close();
+      } catch (err) {
+        console.debug("filesWs close:", err);
+      }
       state.filesWs = null;
     }
+    if (state.clipboardWs) {
+      try {
+        state.clipboardWs.close();
+      } catch (err) {
+        console.debug("clipboardWs close:", err);
+      }
+      state.clipboardWs = null;
+    }
+    state.clipboardSnapshot = {
+      items: [],
+      privacy_paused: false,
+      privacy_pause_remaining_secs: 0,
+      blocked_secrets_count: 0,
+    };
+    renderClipboardSnapshot();
     if (els.aiConfirmOverlay) {
       els.aiConfirmOverlay.classList.add("hidden");
     }
+    closePowerConfirmModal();
     state.pendingAiNonce = null;
     state.pendingAiExpiresIn = 0;
   }
@@ -497,7 +570,9 @@
 
     if (viewId === "remote") {
       ensureInputWs();
+      refreshAudioDevices();
       refreshAudioStatus();
+      if (micUplink) micUplink.refreshStatus();
     } else if (viewId === "devices") {
       refreshNetBridgeStatus();
       if (state.isLocalConsole) {
@@ -508,6 +583,8 @@
       loadScratchpad();
       refreshFilesList();
       connectFilesWs();
+      connectClipboardWs();
+      renderClipboardSnapshot();
     } else if (viewId === "deck") {
       loadDeck();
     }
@@ -540,7 +617,17 @@
     els.forceWrap.classList.toggle("hidden", !isShutdownLike);
     els.commentWrap.classList.toggle("hidden", !isShutdownLike || isSmartGuard);
     els.termPreviewBar.classList.toggle("hidden", isSmartGuard);
-    els.scheduleBtnText.textContent = isSmartGuard ? "فعّل الحارس الذكي" : "تفعيل المؤقت الآن";
+    const actionNamesAr = {
+      shutdown: "إيقاف التشغيل",
+      restart: "إعادة التشغيل",
+      sleep: "وضع السكون",
+      hibernate: "وضع الإسبات",
+      lock: "قفل الشاشة",
+    };
+    if (els.executeNowBtnText) {
+      els.executeNowBtnText.textContent = `نفّذ (${actionNamesAr[state.action] || "الطاقة"}) الآن`;
+    }
+    els.scheduleBtnText.textContent = isSmartGuard ? "فعّل الحارس الذكي" : "تفعيل المؤقت";
 
     if (isSmartGuard || !state.authorized) return;
 
@@ -557,8 +644,8 @@
         }),
       });
       els.cmdPreview.textContent = data.command;
-    } catch {
-      // Ignore transient preview errors while typing
+    } catch (err) {
+      els.cmdPreview.textContent = `تعذر معاينة الأمر: ${err.message}`;
     }
   }
 
@@ -617,10 +704,135 @@
     try {
       await navigator.clipboard.writeText(els.cmdPreview.textContent);
       showToast("اتنسخ الأمر");
-    } catch {
-      showToast("مقدرناش ننسخ تلقائي");
+    } catch (err) {
+      showToast(`مقدرناش ننسخ تلقائي: ${err.message}`);
     }
   });
+
+  function closePowerConfirmModal() {
+    state.pendingPowerConfirm = null;
+    state.pendingPowerExpiresIn = 0;
+    if (els.powerConfirmOverlay) {
+      els.powerConfirmOverlay.classList.add("hidden");
+    }
+  }
+
+  async function requestPowerConfirmation(plan) {
+    try {
+      const chall = await api("/api/v1/power/challenge", {
+        method: "POST",
+        body: JSON.stringify({ action: plan.action }),
+      });
+      state.pendingPowerConfirm = {
+        ...plan,
+        confirm_nonce: chall.confirm_nonce,
+        action_ar: chall.action_ar || plan.action,
+      };
+      state.pendingPowerExpiresIn = Math.max(1, Number(chall.expires_in_secs || 30));
+      if (els.powerConfirmCountdown) {
+        els.powerConfirmCountdown.textContent = `${state.pendingPowerExpiresIn}s`;
+      }
+      if (els.powerConfirmSummary) {
+        els.powerConfirmSummary.textContent = plan.summaryText;
+      }
+      if (els.powerConfirmCmd) {
+        els.powerConfirmCmd.textContent = plan.cmdText || `${plan.action} (${chall.action_ar})`;
+      }
+      if (els.powerConfirmExecuteBtn) {
+        els.powerConfirmExecuteBtn.disabled = false;
+      }
+      if (els.powerConfirmOverlay) {
+        els.powerConfirmOverlay.classList.remove("hidden");
+      }
+    } catch (err) {
+      showToast(`تعذر طلب رمز تأكيد الطاقة: ${err.message}`);
+    }
+  }
+
+  async function executeConfirmedPowerPlan() {
+    const plan = state.pendingPowerConfirm;
+    if (!plan || !plan.confirm_nonce) {
+      closePowerConfirmModal();
+      return;
+    }
+    if (els.powerConfirmExecuteBtn) {
+      els.powerConfirmExecuteBtn.disabled = true;
+    }
+    try {
+      let status;
+      if (plan.endpoint === "/api/v1/power/smart-guard") {
+        status = await api("/api/v1/power/smart-guard", {
+          method: "POST",
+          body: JSON.stringify({
+            ...plan.payload,
+            confirm_nonce: plan.confirm_nonce,
+          }),
+        });
+      } else {
+        status = await api("/api/v1/power/schedule", {
+          method: "POST",
+          body: JSON.stringify({
+            ...plan.payload,
+            confirm_nonce: plan.confirm_nonce,
+          }),
+        });
+      }
+      closePowerConfirmModal();
+      applyStatusPayload(status);
+      showToast(plan.successToast);
+    } catch (err) {
+      closePowerConfirmModal();
+      showToast(`فشل تنفيذ أمر الطاقة: ${err.message}`);
+    } finally {
+      if (els.powerConfirmExecuteBtn) {
+        els.powerConfirmExecuteBtn.disabled = false;
+      }
+    }
+  }
+
+  if (els.powerConfirmExecuteBtn) {
+    els.powerConfirmExecuteBtn.addEventListener("click", executeConfirmedPowerPlan);
+  }
+  if (els.powerConfirmCancelBtn) {
+    els.powerConfirmCancelBtn.addEventListener("click", closePowerConfirmModal);
+  }
+  if (els.powerConfirmOverlay) {
+    els.powerConfirmOverlay.addEventListener("click", (e) => {
+      if (e.target === els.powerConfirmOverlay) closePowerConfirmModal();
+    });
+  }
+
+  if (els.executeNowBtn) {
+    els.executeNowBtn.addEventListener("click", async () => {
+      const actionLabels = {
+        shutdown: "إيقاف تشغيل الكمبيوتر فوراً",
+        restart: "إعادة تشغيل الكمبيوتر فوراً",
+        sleep: "إدخال الكمبيوتر في وضع السكون فوراً",
+        hibernate: "إدخال الكمبيوتر في وضع الإسبات فوراً",
+        lock: "قفل شاشة الكمبيوتر فوراً",
+      };
+      const force = els.forceToggle.checked;
+      const cmdText =
+        state.action === "shutdown" || state.action === "restart"
+          ? `shutdown ${state.action === "shutdown" ? "/s" : "/r"} /t 0${force ? " /f" : ""}`
+          : `Win32::${state.action}() [SeShutdownPrivilege]`;
+      await requestPowerConfirmation({
+        action: state.action,
+        endpoint: "/api/v1/power/schedule",
+        payload: {
+          action: state.action,
+          mode: "duration",
+          seconds: 0,
+          force,
+          comment: els.commentInput.value || "تنفيذ فوري مؤكد",
+          replace_existing: true,
+        },
+        summaryText: `${actionLabels[state.action] || state.action}${force ? " (مع إغلاق إجباري للبرامج /f)" : ""}`,
+        cmdText,
+        successToast: `تم إرسال وتنفيذ (${actionLabels[state.action] || state.action}) بنجاح`,
+      });
+    });
+  }
 
   els.scheduleBtn.addEventListener("click", async () => {
     els.scheduleBtn.disabled = true;
@@ -631,33 +843,46 @@
             ? Math.max(1, parseInt(els.idleMinutesInput.value || "20", 10))
             : Math.max(1, parseInt(els.cpuHoldMinutesInput.value || "3", 10));
         const threshold = Math.max(3, parseInt(els.cpuThresholdInput.value || "12", 10));
-        const status = await api("/api/v1/power/smart-guard", {
-          method: "POST",
-          body: JSON.stringify({
+        await requestPowerConfirmation({
+          action: state.action,
+          endpoint: "/api/v1/power/smart-guard",
+          payload: {
             kind: state.mode,
             action: state.action,
             threshold_percent: threshold,
             target_seconds: mins * 60,
             force: els.forceToggle.checked,
-          }),
+          },
+          summaryText:
+            state.mode === "idle"
+              ? `تفعيل حارس الخمول لمدة ${mins} دقيقة لتنفيذ (${state.action})`
+              : `تفعيل حارس هدوء المعالج (<${threshold}% لمدة ${mins} دقيقة) لتنفيذ (${state.action})`,
+          cmdText: `smart_guard(${state.mode}, ${state.action}, ${mins}m)`,
+          successToast: "الحارس الذكي اشتغل وبدأ يراقب",
         });
-        applyStatusPayload(status);
-        showToast("الحارس الذكي اشتغل وبدأ يراقب");
       } else {
-        const status = await api("/api/v1/power/schedule", {
-          method: "POST",
-          body: JSON.stringify({
+        const secs = getDurationSeconds();
+        await requestPowerConfirmation({
+          action: state.action,
+          endpoint: "/api/v1/power/schedule",
+          payload: {
             action: state.action,
             mode: state.mode,
-            seconds: getDurationSeconds(),
+            seconds: secs,
             target_time: els.clockInput.value || "06:00",
             force: els.forceToggle.checked,
             comment: els.commentInput.value,
             replace_existing: true,
-          }),
+          },
+          summaryText:
+            state.mode === "clock"
+              ? `جدولة (${state.action}) عند الساعة ${els.clockInput.value || "06:00"}`
+              : secs === 0
+                ? `تنفيذ (${state.action}) فوراً الآن`
+                : `جدولة مؤقت (${state.action}) بعد ${fmtHMS(secs)}`,
+          cmdText: els.cmdPreview.textContent,
+          successToast: secs === 0 ? "تم تنفيذ أمر الطاقة فوراً" : "تمام، المؤقت اتفعل بنجاح",
         });
-        applyStatusPayload(status);
-        showToast("تمام، المؤقت اتفعل");
       }
     } catch (err) {
       showToast(`حصلت مشكلة: ${err.message}`);
@@ -934,8 +1159,8 @@
         if (state.inputWs === ws) state.inputWs = null;
       };
       state.inputWs = ws;
-    } catch {
-      // HTTP fallback remains active
+    } catch (err) {
+      console.debug("inputWs fallback active:", err);
     } finally {
       inputWsConnecting = false;
     }
@@ -950,7 +1175,9 @@
     api("/api/v1/input", {
       method: "POST",
       body: JSON.stringify(fallbackJson),
-    }).catch(() => {});
+    }).catch((err) => {
+      showToast(`تعذر إرسال الإدخال: ${err.message}`);
+    });
   }
 
   function encodeMoveFrame(dx, dy) {
@@ -1120,6 +1347,116 @@
     });
   });
 
+  // Wave 4A: Voice-to-Cursor (ar-EG / en-US toggle -> POST /api/v1/continuity/voice-to-cursor)
+  function setVoiceCursorLang(lang) {
+    state.voiceCursorLang = lang === "en-US" ? "en-US" : "ar-EG";
+    if (els.voiceLangArBtn && els.voiceLangEnBtn) {
+      els.voiceLangArBtn.classList.toggle("active", state.voiceCursorLang === "ar-EG");
+      els.voiceLangEnBtn.classList.toggle("active", state.voiceCursorLang === "en-US");
+    }
+    if (els.voiceCursorBadge) {
+      els.voiceCursorBadge.textContent = `READY // ${state.voiceCursorLang}`;
+    }
+  }
+
+  async function sendVoiceToCursorText(rawText) {
+    const text = (rawText || "").trim();
+    if (!text) {
+      showToast("اكتب أو انطق نص الأول لإرساله للمؤشر");
+      return;
+    }
+    if (els.voiceCursorSendBtn) els.voiceCursorSendBtn.disabled = true;
+    try {
+      const res = await api("/api/v1/continuity/voice-to-cursor", {
+        method: "POST",
+        body: JSON.stringify({ text, lang: state.voiceCursorLang }),
+      });
+      if (els.voiceCursorInput) els.voiceCursorInput.value = "";
+      if (els.voiceCursorBadge) {
+        els.voiceCursorBadge.textContent = `SENT (${res.chars} chars)`;
+      }
+      showToast(`اتكتب النص عند مؤشر الكمبيوتر (${res.chars} حرف)`);
+    } catch (err) {
+      if (els.voiceCursorBadge) {
+        els.voiceCursorBadge.textContent = `BLOCKED // ${state.voiceCursorLang}`;
+      }
+      showToast(`تعذر الإملاء للمؤشر: ${err.message}`);
+    } finally {
+      if (els.voiceCursorSendBtn) els.voiceCursorSendBtn.disabled = false;
+    }
+  }
+
+  if (els.voiceLangArBtn) {
+    els.voiceLangArBtn.addEventListener("click", () => setVoiceCursorLang("ar-EG"));
+  }
+  if (els.voiceLangEnBtn) {
+    els.voiceLangEnBtn.addEventListener("click", () => setVoiceCursorLang("en-US"));
+  }
+  if (els.voiceCursorForm) {
+    els.voiceCursorForm.addEventListener("submit", (e) => {
+      e.preventDefault();
+      sendVoiceToCursorText(els.voiceCursorInput ? els.voiceCursorInput.value : "");
+    });
+  }
+
+  (() => {
+    if (!els.voiceCursorMicBtn) return;
+    const SpeechRec = window.SpeechRecognition || window.webkitSpeechRecognition;
+    let rec = null;
+    let active = false;
+
+    els.voiceCursorMicBtn.addEventListener("click", () => {
+      if (!SpeechRec) {
+        showToast("المتصفح مش بيدعم Web Speech API — تقدر تكتب في الحقل وتبعته للمؤشر مباشرة");
+        return;
+      }
+      if (active && rec) {
+        rec.stop();
+        return;
+      }
+      rec = new SpeechRec();
+      rec.lang = state.voiceCursorLang;
+      rec.interimResults = false;
+      rec.maxAlternatives = 1;
+
+      rec.onstart = () => {
+        active = true;
+        els.voiceCursorMicBtn.classList.add("btn-danger-outline");
+        if (els.voiceCursorMicText) els.voiceCursorMicText.textContent = "جاري الاستماع...";
+        if (els.voiceCursorBadge) {
+          els.voiceCursorBadge.textContent = `LISTENING // ${state.voiceCursorLang}`;
+        }
+      };
+      rec.onresult = (ev) => {
+        const transcript =
+          ev.results && ev.results[0] && ev.results[0][0]
+            ? ev.results[0][0].transcript
+            : "";
+        if (transcript) {
+          if (els.voiceCursorInput) els.voiceCursorInput.value = transcript;
+          sendVoiceToCursorText(transcript);
+        }
+      };
+      rec.onerror = (ev) => {
+        showToast(`تعذر التقاط الصوت (${(ev && ev.error) || "mic"})`);
+      };
+      rec.onend = () => {
+        active = false;
+        els.voiceCursorMicBtn.classList.remove("btn-danger-outline");
+        if (els.voiceCursorMicText) els.voiceCursorMicText.textContent = "ابدأ الإملاء";
+        if (els.voiceCursorBadge && els.voiceCursorBadge.textContent.startsWith("LISTENING")) {
+          els.voiceCursorBadge.textContent = `READY // ${state.voiceCursorLang}`;
+        }
+      };
+      try {
+        rec.start();
+      } catch (err) {
+        active = false;
+        showToast(`تعذر بدء الميكروفون: ${err.message}`);
+      }
+    });
+  })();
+
   // =========================================================================
   // View 3: Stream Deck & Inline Visual Editor
   // =========================================================================
@@ -1150,8 +1487,8 @@
         state.deckPageIndex = 0;
       }
       renderDeck();
-    } catch {
-      // Handled by api()
+    } catch (err) {
+      showToast(`تعذر تحميل الاختصارات: ${err.message}`);
     }
   }
 
@@ -1324,13 +1661,212 @@
   });
 
   // =========================================================================
-  // View 4: Continuity (Clipboard, URL Launcher, Markdown Scratchpad)
+  // View 4: Continuity (Smart RAM Clipboard Ring, Share Drop, Scratchpad)
   // =========================================================================
+
+  function renderClipboardSnapshot(snap) {
+    if (snap && typeof snap === "object") {
+      state.clipboardSnapshot = {
+        items: Array.isArray(snap.items) ? snap.items : state.clipboardSnapshot.items || [],
+        privacy_paused: Boolean(snap.privacy_paused),
+        privacy_pause_remaining_secs: Number(snap.privacy_pause_remaining_secs || 0),
+        blocked_secrets_count: Number(
+          snap.blocked_secrets_count ?? state.clipboardSnapshot.blocked_secrets_count ?? 0
+        ),
+      };
+    }
+    const cur = state.clipboardSnapshot;
+    if (els.clipHistoryCount) {
+      els.clipHistoryCount.textContent = String(cur.items.length);
+    }
+    if (els.clipPrivacyToggle) {
+      els.clipPrivacyToggle.checked = cur.privacy_paused;
+    }
+    if (els.clipPrivacyLabel) {
+      els.clipPrivacyLabel.textContent = cur.privacy_paused
+        ? `إيقاف الخصوصية شغّال (${fmtMS(cur.privacy_pause_remaining_secs)})`
+        : "إيقاف الخصوصية المؤقت (5 دقائق)";
+    }
+    if (!els.clipHistoryList) return;
+    if (!cur.items.length) {
+      els.clipHistoryList.innerHTML = `<p class="card-sub">سجل الـ RAM فاضي حالياً — أي نص آمن تنسخه على الكمبيوتر هيظهر هنا لحظياً (المفاتيح السرية بتتحجب تلقائياً).</p>`;
+      return;
+    }
+    const srcLabels = { pc: "PC", tablet: "Tablet", share_drop: "Share Drop" };
+    els.clipHistoryList.innerHTML = cur.items
+      .map(
+        (item, idx) => `
+        <div class="clip-item">
+          <div class="clip-item-body">
+            <p class="clip-item-text">${escapeHtml(item.text)}</p>
+            <div class="clip-item-meta mono">${escapeHtml(srcLabels[item.source] || item.source)} • ${escapeHtml((item.timestamp || "").slice(11, 19))}</div>
+          </div>
+          <div class="cta-row">
+            <button type="button" class="btn btn-secondary btn-compact clip-copy-local-btn" data-clip-idx="${idx}">نسخ هنا</button>
+          </div>
+        </div>`
+      )
+      .join("");
+
+    els.clipHistoryList.querySelectorAll(".clip-copy-local-btn").forEach((btn) => {
+      btn.addEventListener("click", async () => {
+        const item = cur.items[parseInt(btn.dataset.clipIdx, 10)];
+        if (!item) return;
+        els.clipboardText.value = item.text;
+        try {
+          await navigator.clipboard.writeText(item.text);
+          showToast("اتنسخ النص لحافظة التابلت");
+        } catch (err) {
+          showToast(`اتنقل النص للمربع (${err.message})`);
+        }
+      });
+    });
+  }
+
+  let clipWsReconnectTimer = null;
+  async function connectClipboardWs() {
+    if (!state.authorized || state.panicLocked) return;
+    if (
+      state.clipboardWs &&
+      (state.clipboardWs.readyState === WebSocket.OPEN ||
+        state.clipboardWs.readyState === WebSocket.CONNECTING)
+    ) {
+      return;
+    }
+    try {
+      const ws = await openAuthenticatedWs("/ws/clipboard");
+      state.clipboardWs = ws;
+      ws.onopen = () => {
+        if (els.clipWsBadge) els.clipWsBadge.textContent = "LIVE RAM";
+      };
+      ws.onmessage = (ev) => {
+        try {
+          const msg = JSON.parse(ev.data);
+          if (!msg || typeof msg !== "object") return;
+          if (msg.type === "snapshot") {
+            renderClipboardSnapshot(msg);
+          } else if (msg.type === "clipped" && msg.item) {
+            const nextItems = [
+              msg.item,
+              ...(state.clipboardSnapshot.items || []).filter((i) => i.text !== msg.item.text),
+            ].slice(0, 20);
+            renderClipboardSnapshot({
+              items: nextItems,
+              privacy_paused: msg.privacy_paused,
+              privacy_pause_remaining_secs: msg.privacy_pause_remaining_secs,
+            });
+            if (msg.item.source === "pc") {
+              els.clipboardText.value = msg.item.text;
+              showToast("وصل نص جديد من حافظة الكمبيوتر");
+            }
+          } else if (msg.type === "cleared") {
+            renderClipboardSnapshot({
+              ...state.clipboardSnapshot,
+              items: [],
+            });
+          } else if (msg.type === "privacy_state") {
+            renderClipboardSnapshot({
+              ...state.clipboardSnapshot,
+              privacy_paused: msg.privacy_paused,
+              privacy_pause_remaining_secs: msg.privacy_pause_remaining_secs,
+            });
+          }
+        } catch (err) {
+          console.warn("clipboardWs frame parse:", err);
+        }
+      };
+      ws.onclose = () => {
+        if (state.clipboardWs === ws) state.clipboardWs = null;
+        if (els.clipWsBadge) els.clipWsBadge.textContent = "RAM RING";
+        clearTimeout(clipWsReconnectTimer);
+        if (state.authorized && !state.panicLocked) {
+          clipWsReconnectTimer = setTimeout(connectClipboardWs, 3500);
+        }
+      };
+      ws.onerror = () => ws.close();
+    } catch (err) {
+      console.debug("clipboardWs deferred:", err);
+    }
+  }
+
+  if (els.clipPrivacyToggle) {
+    els.clipPrivacyToggle.addEventListener("change", async () => {
+      try {
+        const res = await api("/api/v1/clipboard/privacy-pause", {
+          method: "POST",
+          body: JSON.stringify({
+            paused: els.clipPrivacyToggle.checked,
+            duration_secs: 300,
+          }),
+        });
+        if (res.snapshot) renderClipboardSnapshot(res.snapshot);
+        showToast(
+          els.clipPrivacyToggle.checked
+            ? "تم تفعيل إيقاف الخصوصية لمدة 5 دقائق (لن يتم بث الحافظة)"
+            : "تم استئناف مزامنة الحافظة التلقائية"
+        );
+      } catch (err) {
+        els.clipPrivacyToggle.checked = !els.clipPrivacyToggle.checked;
+        showToast(`خطأ: ${err.message}`);
+      }
+    });
+  }
+
+  if (els.clearClipHistoryBtn) {
+    els.clearClipHistoryBtn.addEventListener("click", async () => {
+      try {
+        const res = await api("/api/v1/clipboard/clear", {
+          method: "POST",
+          body: "{}",
+        });
+        if (res.snapshot) renderClipboardSnapshot(res.snapshot);
+        showToast("اتمسح سجل الحافظة من ذاكرة الـ RAM");
+      } catch (err) {
+        showToast(`خطأ: ${err.message}`);
+      }
+    });
+  }
+
+  if (els.oneTapPushClipBtn) {
+    els.oneTapPushClipBtn.addEventListener("click", async () => {
+      let textToSend = "";
+      if (navigator.clipboard && navigator.clipboard.readText) {
+        try {
+          textToSend = (await navigator.clipboard.readText()) || "";
+        } catch (err) {
+          console.debug("clipboard.readText permission fallback:", err);
+          textToSend = els.clipboardText.value;
+        }
+      } else {
+        textToSend = els.clipboardText.value;
+      }
+      if (!textToSend.trim()) {
+        textToSend = els.clipboardText.value;
+      }
+      if (!textToSend.trim()) {
+        showToast("الصق النص في المربع أو انسخ نصاً على التابلت الأول");
+        els.clipboardText.focus();
+        return;
+      }
+      try {
+        const res = await api("/api/v1/clipboard", {
+          method: "POST",
+          body: JSON.stringify({ text: textToSend }),
+        });
+        els.clipboardText.value = textToSend;
+        if (res.snapshot) renderClipboardSnapshot(res.snapshot);
+        showToast("اتنسخت حافظة التابلت للكمبيوتر فوراً");
+      } catch (err) {
+        showToast(`خطأ: ${err.message}`);
+      }
+    });
+  }
 
   els.pullClipboardBtn.addEventListener("click", async () => {
     try {
       const res = await api("/api/v1/clipboard");
       els.clipboardText.value = res.text || "";
+      if (res.snapshot) renderClipboardSnapshot(res.snapshot);
       showToast("سحبنا نص الحافظة من الكمبيوتر");
     } catch (err) {
       showToast(`خطأ: ${err.message}`);
@@ -1339,10 +1875,11 @@
 
   els.pushClipboardBtn.addEventListener("click", async () => {
     try {
-      await api("/api/v1/clipboard", {
+      const res = await api("/api/v1/clipboard", {
         method: "POST",
         body: JSON.stringify({ text: els.clipboardText.value }),
       });
+      if (res.snapshot) renderClipboardSnapshot(res.snapshot);
       showToast("اتنسخ النص لحافظة الكمبيوتر");
     } catch (err) {
       showToast(`خطأ: ${err.message}`);
@@ -1351,17 +1888,22 @@
 
   els.openUrlForm.addEventListener("submit", async (e) => {
     e.preventDefault();
-    const url = els.openUrlInput.value.trim();
-    if (!url) return;
+    const raw = els.openUrlInput.value.trim();
+    if (!raw) return;
     try {
-      await api("/api/v1/open-url", {
+      const res = await api("/api/continuity/share-drop", {
         method: "POST",
-        body: JSON.stringify({ url }),
+        body: JSON.stringify({ content: raw, open_if_url: true }),
       });
       els.openUrlInput.value = "";
-      showToast("فتحنا الرابط على شاشة الكمبيوتر");
+      if (res.snapshot) renderClipboardSnapshot(res.snapshot);
+      showToast(
+        res.drop && res.drop.kind === "url"
+          ? "تم إرسال وفتح الرابط الآمن على الكمبيوتر"
+          : "تم إرسال النص لحافظة الكمبيوتر عبر Share Drop"
+      );
     } catch (err) {
-      showToast(`خطأ: ${err.message}`);
+      showToast(`مرفوض أمنياً: ${err.message}`);
     }
   });
 
@@ -1396,8 +1938,8 @@
       if (!els.scratchpadPreview.classList.contains("hidden")) {
         updateScratchpadPreview();
       }
-    } catch {
-      // Handled by api()
+    } catch (err) {
+      els.scratchpadMeta.textContent = `تعذر تحميل المفكرة: ${err.message}`;
     }
   }
 
@@ -1533,8 +2075,8 @@
         state.lastQrSig = sig;
         els.qrImage.src = `/api/v1/auth/qr.svg?t=${Date.now()}`;
       }
-    } catch {
-      // Handled gracefully
+    } catch (err) {
+      console.warn("pairing info:", err);
     }
   }
 
@@ -1543,8 +2085,8 @@
     try {
       const data = await api("/api/v1/auth/devices");
       renderDevicesList(data.devices || []);
-    } catch {
-      // Ignore
+    } catch (err) {
+      console.warn("devices list:", err);
     }
   }
 
@@ -1602,6 +2144,7 @@
       scheduled: "مجدول",
       cancelled: "ملغي",
       executed: "اتنفذ",
+      failed: "فشل",
       external_abort: "إلغاء خارجي",
       smart_guard: "حارس ذكي",
       awake: "يقظة",
@@ -1646,8 +2189,8 @@
     try {
       await navigator.clipboard.writeText(els.lanUrlText.textContent);
       showToast("اتنسخ رابط الشبكة");
-    } catch {
-      showToast("مقدرناش ننسخ تلقائي");
+    } catch (err) {
+      showToast(`مقدرناش ننسخ تلقائي: ${err.message}`);
     }
   });
 
@@ -1655,8 +2198,8 @@
     try {
       await navigator.clipboard.writeText(els.pairCodeText.textContent);
       showToast("اتنسخ رمز الإقران");
-    } catch {
-      showToast("مقدرناش ننسخ تلقائي");
+    } catch (err) {
+      showToast(`مقدرناش ننسخ تلقائي: ${err.message}`);
     }
   });
 
@@ -1756,8 +2299,63 @@
   }
 
   // =========================================================================
-  // Wave 2: Dual-Engine JisrAudioPlayer (AudioWorklet + Adaptive Fallback)
+  // Wave 2 & 4B: Jisr Audio Hub (`AudioWorklet` + Pure-Rust IMA-ADPCM + HUD)
   // =========================================================================
+
+  const JS_IMA_INDEX_TABLE = new Int8Array([-1, -1, -1, -1, 2, 4, 6, 8, -1, -1, -1, -1, 2, 4, 6, 8]);
+  const JS_IMA_STEP_TABLE = new Uint16Array([
+    7, 8, 9, 10, 11, 12, 13, 14, 16, 17, 19, 21, 23, 25, 28, 31, 34, 37, 41, 45, 50, 55, 60, 66,
+    73, 80, 88, 97, 107, 118, 130, 143, 157, 173, 190, 209, 230, 253, 279, 307, 337, 371, 408, 449,
+    494, 544, 598, 658, 724, 796, 876, 963, 1060, 1166, 1282, 1411, 1552, 1707, 1878, 2066, 2272,
+    2499, 2749, 3024, 3327, 3660, 4026, 4428, 4871, 5358, 5894, 6484, 7132, 7845, 8630, 9493,
+    10442, 11487, 12635, 13899, 15289, 16818, 18500, 20350, 22385, 24623, 27086, 29794, 32767,
+  ]);
+
+  function decodeAdpcmFallback(packetBytes) {
+    if (!packetBytes || packetBytes.length < 4) return null;
+    const ch = packetBytes[0] === 1 ? 1 : 2;
+    const frames = packetBytes[2] | (packetBytes[3] << 8);
+    if (frames <= 0) return { int16: new Int16Array(0), channels: ch };
+    const headerEnd = 4 + ch * 4;
+    if (packetBytes.length < headerEnd) return null;
+    const view = new DataView(packetBytes.buffer, packetBytes.byteOffset, packetBytes.byteLength);
+    const states = [
+      { pred: view.getInt16(4, true), index: Math.min(88, packetBytes[6]) },
+      ch === 2 ? { pred: view.getInt16(8, true), index: Math.min(88, packetBytes[10]) } : { pred: 0, index: 0 },
+    ];
+    const step = (nib, st) => {
+      const s = JS_IMA_STEP_TABLE[st.index];
+      let d = s >> 3;
+      if (nib & 4) d += s;
+      if (nib & 2) d += s >> 1;
+      if (nib & 1) d += s >> 2;
+      let p = st.pred + (nib & 8 ? -d : d);
+      if (p > 32767) p = 32767;
+      else if (p < -32768) p = -32768;
+      st.pred = p;
+      st.index = Math.max(0, Math.min(88, st.index + JS_IMA_INDEX_TABLE[nib & 0x0f]));
+      return p;
+    };
+    const out = new Int16Array(frames * ch);
+    out[0] = states[0].pred;
+    if (ch === 2) {
+      out[1] = states[1].pred;
+      for (let f = 1; f < frames; f++) {
+        const b = packetBytes[headerEnd + f - 1];
+        out[f * 2] = step(b & 0x0f, states[0]);
+        out[f * 2 + 1] = step((b >> 4) & 0x0f, states[1]);
+      }
+    } else {
+      let idx = 1;
+      let off = headerEnd;
+      while (idx < frames && off < packetBytes.length) {
+        const b = packetBytes[off++];
+        out[idx++] = step(b & 0x0f, states[0]);
+        if (idx < frames) out[idx++] = step((b >> 4) & 0x0f, states[0]);
+      }
+    }
+    return { int16: out, channels: ch };
+  }
 
   class JisrAudioPlayer {
     constructor() {
@@ -1766,14 +2364,16 @@
       this.workletNode = null;
       this.workletLoaded = false;
       this.ws = null;
+      this.wakeLock = null;
       this.playing = false;
       this.engine = "idle";
       this.sampleRate = 48000;
       this.channels = 2;
       this.gain = 1.0;
       this.nextPlayTime = 0;
-      this.targetLeadSec = 0.035;
-      this.maxDriftSec = 0.12;
+      this.targetLeadSec = 0.025;
+      this.maxDriftSec = 0.075;
+      this.fallbackDrops = 0;
       this.updateSecureNotice();
     }
 
@@ -1798,7 +2398,7 @@
         this.workletLoaded = false;
       }
       if (this.ctx.state === "suspended") {
-        this.ctx.resume().catch(() => {});
+        this.ctx.resume().catch((err) => console.debug("audio resume:", err));
       }
       return this.ctx;
     }
@@ -1814,6 +2414,45 @@
       }
     }
 
+    async acquireWakeLockAndMediaSession() {
+      if (navigator.wakeLock && navigator.wakeLock.request) {
+        try {
+          this.wakeLock = await navigator.wakeLock.request("screen");
+        } catch (err) {
+          console.debug("wakeLock unavailable:", err);
+        }
+      }
+      if ("mediaSession" in navigator && typeof MediaMetadata !== "undefined") {
+        try {
+          navigator.mediaSession.metadata = new MediaMetadata({
+            title: "Jisr Audio Hub",
+            artist: "Windows WASAPI Stream",
+            album: "Jisr Continuity",
+          });
+          navigator.mediaSession.playbackState = "playing";
+          navigator.mediaSession.setActionHandler("pause", () => this.stop(true));
+          navigator.mediaSession.setActionHandler("stop", () => this.stop(true));
+        } catch (err) {
+          console.debug("mediaSession:", err);
+        }
+      }
+    }
+
+    releaseWakeLockAndMediaSession() {
+      if (this.wakeLock) {
+        const wl = this.wakeLock;
+        this.wakeLock = null;
+        wl.release().catch((err) => console.debug("wakeLock release:", err));
+      }
+      if ("mediaSession" in navigator) {
+        try {
+          navigator.mediaSession.playbackState = "none";
+        } catch (err) {
+          console.debug("mediaSession reset:", err);
+        }
+      }
+    }
+
     async startFromClick() {
       this.updateSecureNotice();
       const ctx = this.ensureAudioContextSync();
@@ -1824,6 +2463,7 @@
       this.playing = true;
       this.engine = canWorklet ? "worklet" : "fallback";
       this.nextPlayTime = 0;
+      this.fallbackDrops = 0;
       this.renderUi();
 
       try {
@@ -1844,22 +2484,33 @@
           });
           this.workletNode.port.onmessage = (ev) => {
             const msg = ev.data;
-            if (msg && msg.type === "telemetry" && els.audioLatencyBadge) {
-              els.audioLatencyBadge.textContent = `${msg.bufferedMs} ms`;
+            if (msg && msg.type === "telemetry") {
+              if (els.audioLatencyBadge) {
+                els.audioLatencyBadge.textContent = `${msg.bufferedMs} ms`;
+              }
+              if (els.audioWorkletBufVal) {
+                els.audioWorkletBufVal.textContent = `${msg.bufferedMs} ms`;
+              }
+              if (els.audioVuFill && typeof msg.vuLevel === "number") {
+                els.audioVuFill.style.width = `${msg.vuLevel}%`;
+                if (els.audioVuPct) els.audioVuPct.textContent = `${msg.vuLevel}%`;
+              }
             }
           };
           this.workletNode.connect(this.gainNode);
         }
 
-        await api("/api/v1/audio/status", {
+        const st = await api("/api/v1/audio/status", {
           method: "POST",
           body: JSON.stringify({ enabled: true }),
         });
+        applyAudioStatusUi(st);
 
         if (!this.playing) return;
         const ws = await openAuthenticatedWs("/ws/audio");
         ws.binaryType = "arraybuffer";
         this.ws = ws;
+        this.acquireWakeLockAndMediaSession();
 
         ws.onmessage = (ev) => {
           if (!this.playing) return;
@@ -1869,22 +2520,37 @@
               if (msg.type === "meta") {
                 this.sampleRate = Number(msg.sample_rate) || 48000;
                 this.channels = msg.channels === 1 ? 1 : 2;
-                if (els.audioAutoDimToggle && typeof msg.auto_dim === "boolean") {
-                  els.audioAutoDimToggle.checked = msg.auto_dim;
-                }
+                const tLead = Number(msg.target_lead_ms) || 25;
+                const mLead = Number(msg.max_lead_ms) || 75;
+                this.targetLeadSec = tLead / 1000;
+                this.maxDriftSec = mLead / 1000;
+                applyAudioStatusUi(msg);
                 if (this.workletNode) {
                   this.workletNode.port.postMessage({
                     type: "meta",
                     sampleRate: this.sampleRate,
                     channels: this.channels,
+                    targetLeadMs: tLead,
+                    maxLeadMs: mLead,
                   });
+                }
+              } else if (msg.type === "stats") {
+                if (els.audioBitrateVal && typeof msg.bitrate_kbps === "number") {
+                  els.audioBitrateVal.textContent = `${msg.bitrate_kbps.toFixed(1)} KB/s`;
+                }
+                if (els.audioDroppedVal && typeof msg.dropped_frames === "number") {
+                  els.audioDroppedVal.textContent = String(msg.dropped_frames + this.fallbackDrops);
+                }
+                if (!this.workletNode && els.audioVuFill && typeof msg.vu_level === "number") {
+                  els.audioVuFill.style.width = `${msg.vu_level}%`;
+                  if (els.audioVuPct) els.audioVuPct.textContent = `${msg.vu_level}%`;
                 }
               } else if (msg.type === "error") {
                 showToast(msg.message || "تعذر تشغيل بث الصوت");
                 this.stop(false);
               }
-            } catch {
-              // Ignore malformed control frame
+            } catch (err) {
+              console.warn("audio control frame:", err);
             }
             return;
           }
@@ -1923,15 +2589,34 @@
           }
         };
       } catch (err) {
-        showToast(`تعذر تشغيل AudioRelay: ${err.message}`);
+        if (err && err.code === "FEEDBACK_LOOP_BLOCKED" && els.micLoopGuardNotice) {
+          els.micLoopGuardText.textContent = err.message;
+          els.micLoopGuardNotice.classList.remove("hidden");
+        }
+        showToast(`تعذر تشغيل Audio Hub: ${err.message}`);
         this.stop(false);
       }
     }
 
     scheduleFallbackPcm(arrayBuffer) {
       if (!this.ctx || !this.gainNode) return;
-      const int16 = new Int16Array(arrayBuffer);
-      const channels = this.channels === 1 ? 1 : 2;
+      const u8 = new Uint8Array(arrayBuffer);
+      let int16;
+      let channels = this.channels === 1 ? 1 : 2;
+      if (u8.length >= 4 && u8[0] === 0x4a && u8[1] === 0x41) {
+        if (u8[2] === 1) {
+          const decoded = decodeAdpcmFallback(u8.subarray(4));
+          if (!decoded) return;
+          int16 = decoded.int16;
+          channels = decoded.channels;
+        } else {
+          const count = Math.floor((arrayBuffer.byteLength - 4) / 2);
+          int16 = new Int16Array(arrayBuffer, 4, count);
+        }
+      } else {
+        int16 = new Int16Array(arrayBuffer);
+      }
+
       const frames = Math.floor(int16.length / channels);
       if (frames <= 0) return;
 
@@ -1955,6 +2640,7 @@
 
       const now = this.ctx.currentTime;
       if (this.nextPlayTime < now || this.nextPlayTime - now > this.maxDriftSec) {
+        if (this.nextPlayTime - now > this.maxDriftSec) this.fallbackDrops += 1;
         this.nextPlayTime = now + this.targetLeadSec;
       }
 
@@ -1964,23 +2650,23 @@
       src.start(this.nextPlayTime);
       this.nextPlayTime += audioBuf.duration;
 
-      if (els.audioLatencyBadge) {
-        const ms = Math.max(0, Math.round((this.nextPlayTime - now) * 1000));
-        els.audioLatencyBadge.textContent = `${ms} ms`;
-      }
+      const ms = Math.max(0, Math.round((this.nextPlayTime - now) * 1000));
+      if (els.audioLatencyBadge) els.audioLatencyBadge.textContent = `${ms} ms`;
+      if (els.audioWorkletBufVal) els.audioWorkletBufVal.textContent = `${ms} ms`;
     }
 
     async stop(notifyServer = true) {
       this.playing = false;
       this.nextPlayTime = 0;
+      this.releaseWakeLockAndMediaSession();
 
       if (this.ws) {
         const ws = this.ws;
         this.ws = null;
         try {
           ws.close();
-        } catch {
-          // Ignore
+        } catch (err) {
+          console.debug("audio ws close:", err);
         }
       }
 
@@ -1988,8 +2674,8 @@
         try {
           this.workletNode.port.postMessage({ type: "reset" });
           this.workletNode.disconnect();
-        } catch {
-          // Ignore
+        } catch (err) {
+          console.debug("worklet disconnect:", err);
         }
         this.workletNode = null;
       }
@@ -1999,12 +2685,13 @@
 
       if (notifyServer && state.authorized && !state.panicLocked) {
         try {
-          await api("/api/v1/audio/status", {
+          const st = await api("/api/v1/audio/status", {
             method: "POST",
             body: JSON.stringify({ enabled: false }),
           });
-        } catch {
-          // Ignore transient close errors
+          applyAudioStatusUi(st);
+        } catch (err) {
+          console.debug("audio status disable:", err);
         }
       }
     }
@@ -2024,28 +2711,147 @@
           els.audioEngineBadge.textContent = this.engine === "worklet" ? "WORKLET" : "SCHEDULER";
         }
       }
-      if (!this.playing && els.audioLatencyBadge) {
-        els.audioLatencyBadge.textContent = "-- ms";
+      if (!this.playing) {
+        if (els.audioLatencyBadge) els.audioLatencyBadge.textContent = "-- ms";
+        if (els.audioWorkletBufVal) els.audioWorkletBufVal.textContent = "-- ms";
+        if (els.audioBitrateVal) els.audioBitrateVal.textContent = "0.0 KB/s";
+        if (els.audioVuFill) els.audioVuFill.style.width = "0%";
+        if (els.audioVuPct) els.audioVuPct.textContent = "0%";
       }
     }
   }
 
   audioPlayer = new JisrAudioPlayer();
 
+  function applyAudioStatusUi(st) {
+    if (!st) return;
+    state.audioRelayEnabled = Boolean(st.enabled);
+    if (els.audioAutoDimToggle && typeof st.auto_dim === "boolean") {
+      els.audioAutoDimToggle.checked = st.auto_dim;
+    }
+    if (st.codec) {
+      document.querySelectorAll("[data-audio-codec]").forEach((b) => {
+        b.classList.toggle("active", b.dataset.audioCodec === st.codec);
+      });
+    }
+    if (st.latency_preset) {
+      document.querySelectorAll("[data-audio-preset]").forEach((b) => {
+        b.classList.toggle("active", b.dataset.audioPreset === st.latency_preset);
+      });
+    }
+    if (st.speaker_mode) {
+      document.querySelectorAll("[data-speaker-mode]").forEach((b) => {
+        b.classList.toggle("active", b.dataset.speakerMode === st.speaker_mode);
+      });
+    }
+    if (els.audioDeviceSelect && typeof st.selected_device === "string") {
+      els.audioDeviceSelect.value = st.selected_device || "";
+    }
+    if (els.audioDroppedVal && typeof st.dropped_frames === "number") {
+      els.audioDroppedVal.textContent = String(st.dropped_frames);
+    }
+  }
+
+  async function refreshAudioDevices() {
+    if (!state.authorized || state.panicLocked) return;
+    try {
+      const data = await api("/api/v1/audio/devices");
+      if (els.audioDeviceSelect && Array.isArray(data.capture_devices)) {
+        const cur = els.audioDeviceSelect.value;
+        els.audioDeviceSelect.innerHTML =
+          `<option value="">الافتراضي للنظام (System Default)</option>` +
+          data.capture_devices
+            .map(
+              (d) =>
+                `<option value="${escapeHtml(d.name)}">${escapeHtml(d.name)}${d.is_default ? " ★" : ""}${d.is_virtual ? " [Virtual]" : ""}</option>`
+            )
+            .join("");
+        if (cur) els.audioDeviceSelect.value = cur;
+      }
+      if (els.micDeviceSelect && Array.isArray(data.uplink_devices)) {
+        const curMic = els.micDeviceSelect.value;
+        els.micDeviceSelect.innerHTML =
+          `<option value="">تلقائي (VB-Cable / الافتراضي)</option>` +
+          data.uplink_devices
+            .map(
+              (d) =>
+                `<option value="${escapeHtml(d.name)}">${d.is_virtual ? "[Virtual Mic Cable] " : ""}${escapeHtml(d.name)}</option>`
+            )
+            .join("");
+        if (curMic) els.micDeviceSelect.value = curMic;
+      }
+      if (els.micVirtualNotice) {
+        els.micVirtualNotice.classList.toggle("hidden", Boolean(data.virtual_cable_detected));
+      }
+    } catch (err) {
+      console.debug("audio devices:", err);
+    }
+  }
+
   async function refreshAudioStatus() {
     if (!state.authorized || state.panicLocked) return;
     try {
       const st = await api("/api/v1/audio/status");
-      state.audioRelayEnabled = Boolean(st.enabled);
-      if (els.audioAutoDimToggle) {
-        els.audioAutoDimToggle.checked = Boolean(st.auto_dim);
-      }
+      applyAudioStatusUi(st);
       audioPlayer.updateSecureNotice();
       audioPlayer.renderUi();
-    } catch {
-      // Ignore
+    } catch (err) {
+      console.debug("audio status:", err);
     }
   }
+
+  async function updateAudioConfig(patch, toastMsg) {
+    try {
+      if (els.micLoopGuardNotice) els.micLoopGuardNotice.classList.add("hidden");
+      const st = await api("/api/v1/audio/status", {
+        method: "POST",
+        body: JSON.stringify(patch),
+      });
+      applyAudioStatusUi(st);
+      if (toastMsg) showToast(toastMsg);
+    } catch (err) {
+      if (err && err.code === "FEEDBACK_LOOP_BLOCKED" && els.micLoopGuardNotice) {
+        els.micLoopGuardText.textContent = err.message;
+        els.micLoopGuardNotice.classList.remove("hidden");
+      }
+      showToast(`تعذر التحديث: ${err.message}`);
+      refreshAudioStatus();
+    }
+  }
+
+  if (els.audioDevicesRefreshBtn) {
+    els.audioDevicesRefreshBtn.addEventListener("click", async () => {
+      await refreshAudioDevices();
+      showToast("تم تحديث قائمة أجهزة الصوت");
+    });
+  }
+
+  if (els.audioDeviceSelect) {
+    els.audioDeviceSelect.addEventListener("change", () => {
+      updateAudioConfig({ device_name: els.audioDeviceSelect.value || "default" }, "تم تغيير مصدر التقاط الصوت");
+    });
+  }
+
+  document.querySelectorAll("[data-audio-codec]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const c = btn.dataset.audioCodec;
+      updateAudioConfig({ codec: c }, c === "adpcm" ? "اتفعّل ضغط ADPCM 4:1 للـ Wi-Fi" : "اتفعّل وضع PCM الخام للـ USB");
+    });
+  });
+
+  document.querySelectorAll("[data-audio-preset]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const p = btn.dataset.audioPreset;
+      updateAudioConfig({ latency_preset: p }, `تم ضبط زمن التأخير: ${p}`);
+    });
+  });
+
+  document.querySelectorAll("[data-speaker-mode]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const m = btn.dataset.speakerMode;
+      updateAudioConfig({ speaker_mode: m }, "تم تحديث وضع سماعة الكمبيوتر");
+    });
+  });
 
   if (els.audioRelayToggleBtn) {
     els.audioRelayToggleBtn.addEventListener("click", () => {
@@ -2058,17 +2864,11 @@
   }
 
   if (els.audioAutoDimToggle) {
-    els.audioAutoDimToggle.addEventListener("change", async () => {
-      try {
-        const res = await api("/api/v1/audio/status", {
-          method: "POST",
-          body: JSON.stringify({ auto_dim: els.audioAutoDimToggle.checked }),
-        });
-        showToast(res.auto_dim ? "اتفعّل تخفيض سماعة الكمبيوتر لـ 1%" : "رجعنا صوت سماعة الكمبيوتر");
-      } catch (err) {
-        els.audioAutoDimToggle.checked = !els.audioAutoDimToggle.checked;
-        showToast(`خطأ: ${err.message}`);
-      }
+    els.audioAutoDimToggle.addEventListener("change", () => {
+      updateAudioConfig(
+        { speaker_mode: els.audioAutoDimToggle.checked ? "dim_1_percent" : "keep" },
+        els.audioAutoDimToggle.checked ? "اتفعّل تخفيض سماعة الكمبيوتر لـ 1%" : "رجعنا صوت سماعة الكمبيوتر"
+      );
     });
   }
 
@@ -2077,6 +2877,421 @@
       audioPlayer.setGainPercent(els.audioGainRange.value);
     });
   }
+
+  // =========================================================================
+  // Wave 4B: Zero-Ghost-Mic Tablet -> PC Virtual Mic Uplink
+  // =========================================================================
+
+  class JisrMicUplink {
+    constructor() {
+      this.active = false;
+      this.selfTesting = false;
+      this.mode = "off"; // off | ptt | live
+      this.muted = false;
+      this.sampleRate = 48000;
+      this.ctx = null;
+      this.stream = null;
+      this.sourceNode = null;
+      this.workletNode = null;
+      this.workletLoaded = false;
+      this.ws = null;
+      this.updateSecureUi();
+    }
+
+    updateSecureUi() {
+      const insecure = !window.isSecureContext || !navigator.mediaDevices || !navigator.mediaDevices.getUserMedia;
+      if (els.micInsecureNotice) {
+        els.micInsecureNotice.classList.toggle("hidden", !insecure);
+      }
+    }
+
+    setLiveIndicators(isLive, labelText) {
+      if (els.hdrMicLivePill) {
+        els.hdrMicLivePill.classList.toggle("hidden", !isLive);
+      }
+      if (els.micLiveBadge) {
+        els.micLiveBadge.textContent = labelText || (isLive ? "MIC LIVE" : "OFF");
+        els.micLiveBadge.classList.toggle("is-live-mic", isLive);
+      }
+      if (els.micLiveToggleBtn) {
+        els.micLiveToggleBtn.textContent = this.active && this.mode === "live"
+          ? "إيقاف المايك فوراً"
+          : "تشغيل البث المباشر (Live)";
+        els.micLiveToggleBtn.classList.toggle("btn-danger-outline", this.active && this.mode === "live");
+      }
+      if (els.micPttBtn) {
+        els.micPttBtn.classList.toggle("is-live", this.active && this.mode === "ptt");
+      }
+      if (!isLive) {
+        if (els.micVuFill) els.micVuFill.style.width = "0%";
+        if (els.micVuPct) els.micVuPct.textContent = "0%";
+      }
+    }
+
+    async refreshStatus() {
+      if (!state.authorized || state.panicLocked) return;
+      try {
+        const st = await api("/api/v1/mic/status");
+        this.muted = Boolean(st.muted);
+        if (els.micMuteBtn) {
+          els.micMuteBtn.classList.toggle("btn-danger-outline", this.muted);
+          els.micMuteBtn.textContent = this.muted ? "إلغاء الكتم" : "كتم فوري (Mute)";
+        }
+        if (els.micDeviceSelect && typeof st.target_device === "string" && st.target_device) {
+          els.micDeviceSelect.value = st.target_device;
+        }
+        if (els.micVirtualNotice) {
+          els.micVirtualNotice.classList.toggle("hidden", Boolean(st.virtual_cable_detected));
+        }
+      } catch (err) {
+        console.debug("mic status:", err);
+      }
+    }
+
+    async updateConfig(patch) {
+      try {
+        if (els.micLoopGuardNotice) els.micLoopGuardNotice.classList.add("hidden");
+        const st = await api("/api/v1/mic/status", {
+          method: "POST",
+          body: JSON.stringify(patch),
+        });
+        this.muted = Boolean(st.muted);
+        if (els.micMuteBtn) {
+          els.micMuteBtn.classList.toggle("btn-danger-outline", this.muted);
+          els.micMuteBtn.textContent = this.muted ? "إلغاء الكتم" : "كتم فوري (Mute)";
+        }
+      } catch (err) {
+        if (err && err.code === "FEEDBACK_LOOP_BLOCKED" && els.micLoopGuardNotice) {
+          els.micLoopGuardText.textContent = err.message;
+          els.micLoopGuardNotice.classList.remove("hidden");
+        }
+        showToast(`تعذر ضبط المايك: ${err.message}`);
+      }
+    }
+
+    teardownAudioGraph() {
+      if (this.workletNode) {
+        try {
+          this.workletNode.port.postMessage({ type: "stop" });
+          this.workletNode.disconnect();
+        } catch (err) {
+          console.debug("mic worklet disconnect:", err);
+        }
+        this.workletNode = null;
+      }
+      if (this.sourceNode) {
+        try {
+          this.sourceNode.disconnect();
+        } catch (err) {
+          console.debug("mic source disconnect:", err);
+        }
+        this.sourceNode = null;
+      }
+      if (this.stream) {
+        this.stream.getTracks().forEach((t) => {
+          try {
+            t.stop();
+          } catch (err) {
+            console.debug("mic track stop:", err);
+          }
+        });
+        this.stream = null;
+      }
+      if (this.ws) {
+        const ws = this.ws;
+        this.ws = null;
+        try {
+          ws.close();
+        } catch (err) {
+          console.debug("mic ws close:", err);
+        }
+      }
+    }
+
+    forceStopLocal() {
+      this.active = false;
+      this.selfTesting = false;
+      this.mode = "off";
+      this.teardownAudioGraph();
+      this.setLiveIndicators(false, "OFF");
+    }
+
+    async stop(notifyServer = true) {
+      this.forceStopLocal();
+      if (els.micSelfTestResult) {
+        els.micSelfTestResult.textContent = "الحالة: المايك مقفول ولا يسجل أي صوت (Zero-Ghost-Mic).";
+      }
+      if (notifyServer && state.authorized && !state.panicLocked) {
+        try {
+          await api("/api/v1/mic/status", {
+            method: "POST",
+            body: JSON.stringify({ enabled: false }),
+          });
+        } catch (err) {
+          console.debug("mic disable:", err);
+        }
+      }
+    }
+
+    async startCapture(modeName) {
+      this.updateSecureUi();
+      if (!window.isSecureContext || !navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+        showToast("الميكروفون يتطلب اتصالاً آمناً (127.0.0.1 عبر USB أو HTTPS)");
+        return;
+      }
+      if (this.active || this.selfTesting) {
+        await this.stop(true);
+      }
+
+      this.active = true;
+      this.mode = modeName;
+      this.setLiveIndicators(true, modeName === "ptt" ? "PTT LIVE" : "MIC LIVE");
+
+      try {
+        const AudioCtx = window.AudioContext || window.webkitAudioContext;
+        if (!this.ctx || this.ctx.state === "closed") {
+          this.ctx = new AudioCtx({ latencyHint: "interactive" });
+          this.workletLoaded = false;
+        }
+        if (this.ctx.state === "suspended") {
+          await this.ctx.resume();
+        }
+        if (!this.workletLoaded) {
+          await this.ctx.audioWorklet.addModule("/audio-worklet.js");
+          this.workletLoaded = true;
+        }
+
+        const stream = await navigator.mediaDevices.getUserMedia({
+          audio: {
+            channelCount: 1,
+            echoCancellation: true,
+            noiseSuppression: true,
+            autoGainControl: false,
+          },
+          video: false,
+        });
+        if (!this.active) {
+          stream.getTracks().forEach((t) => t.stop());
+          return;
+        }
+        this.stream = stream;
+
+        this.sampleRate = Number(els.micRateSelect ? els.micRateSelect.value : 48000) || 48000;
+        const gainVal = Number(els.micGainRange ? els.micGainRange.value : 1.0) || 1.0;
+        const gateVal = (Number(els.micGateRange ? els.micGateRange.value : 1.5) || 0) / 100.0;
+        const targetDev = els.micDeviceSelect ? els.micDeviceSelect.value || "default" : "default";
+
+        if (els.micLoopGuardNotice) els.micLoopGuardNotice.classList.add("hidden");
+        await api("/api/v1/mic/status", {
+          method: "POST",
+          body: JSON.stringify({
+            enabled: true,
+            mode: modeName,
+            sample_rate: this.sampleRate,
+            gain: gainVal,
+            noise_gate: gateVal,
+            target_device: targetDev,
+          }),
+        });
+        if (!this.active) return;
+
+        const ws = await openAuthenticatedWs("/ws/mic");
+        ws.binaryType = "arraybuffer";
+        this.ws = ws;
+
+        ws.onmessage = (ev) => {
+          if (!this.active || typeof ev.data !== "string") return;
+          try {
+            const msg = JSON.parse(ev.data);
+            if (msg.type === "vu" && typeof msg.vu_level === "number") {
+              if (els.micVuFill) els.micVuFill.style.width = `${msg.vu_level}%`;
+              if (els.micVuPct) els.micVuPct.textContent = `${msg.vu_level}%`;
+            } else if (msg.type === "error") {
+              showToast(msg.message || "تم إيقاف المايك");
+              this.stop(false);
+            }
+          } catch (err) {
+            console.warn("mic ws parse:", err);
+          }
+        };
+        ws.onclose = () => {
+          if (this.ws === ws) {
+            this.ws = null;
+            if (this.active) this.stop(false);
+          }
+        };
+
+        this.sourceNode = this.ctx.createMediaStreamSource(stream);
+        this.workletNode = new AudioWorkletNode(this.ctx, "jisr-mic-worklet", {
+          numberOfInputs: 1,
+          numberOfOutputs: 0,
+        });
+        this.workletNode.port.postMessage({ type: "config", targetRate: this.sampleRate });
+        this.workletNode.port.onmessage = (ev) => {
+          const msg = ev.data;
+          if (!this.active || !msg || msg.type !== "mic_chunk") return;
+          if (this.ws && this.ws.readyState === WebSocket.OPEN) {
+            this.ws.send(msg.buffer);
+          }
+          if (els.micVuFill && typeof msg.vuLevel === "number") {
+            els.micVuFill.style.width = `${msg.vuLevel}%`;
+            if (els.micVuPct) els.micVuPct.textContent = `${msg.vuLevel}%`;
+          }
+        };
+        this.sourceNode.connect(this.workletNode);
+        if (els.micSelfTestResult) {
+          els.micSelfTestResult.textContent = modeName === "ptt"
+            ? "بث Push-to-Talk نشط — ارفع إيدك للإيقاف الفوري."
+            : "المايك شغّال بالبث المباشر للكمبيوتر (Zero-Ghost-Mic).";
+        }
+      } catch (err) {
+        if (err && err.code === "FEEDBACK_LOOP_BLOCKED" && els.micLoopGuardNotice) {
+          els.micLoopGuardText.textContent = err.message;
+          els.micLoopGuardNotice.classList.remove("hidden");
+        }
+        showToast(`تعذر تشغيل المايك: ${err.message}`);
+        await this.stop(true);
+      }
+    }
+
+    async runSelfTest() {
+      this.updateSecureUi();
+      if (this.selfTesting) {
+        await this.stop(false);
+        return;
+      }
+      if (this.active) {
+        await this.stop(true);
+      }
+      try {
+        const res = await api("/api/v1/mic/selftest", { method: "POST", body: "{}" });
+        if (els.micSelfTestResult) {
+          els.micSelfTestResult.textContent = res.message || "تم فحص جهاز الخرج";
+        }
+        if (window.isSecureContext && navigator.mediaDevices && navigator.mediaDevices.getUserMedia) {
+          const AudioCtx = window.AudioContext || window.webkitAudioContext;
+          if (!this.ctx || this.ctx.state === "closed") {
+            this.ctx = new AudioCtx({ latencyHint: "interactive" });
+            this.workletLoaded = false;
+          }
+          if (this.ctx.state === "suspended") await this.ctx.resume();
+          if (!this.workletLoaded) {
+            await this.ctx.audioWorklet.addModule("/audio-worklet.js");
+            this.workletLoaded = true;
+          }
+          const stream = await navigator.mediaDevices.getUserMedia({ audio: true, video: false });
+          this.selfTesting = true;
+          this.stream = stream;
+          this.setLiveIndicators(true, "SELF-TEST");
+          this.sourceNode = this.ctx.createMediaStreamSource(stream);
+          this.workletNode = new AudioWorkletNode(this.ctx, "jisr-mic-worklet", {
+            numberOfInputs: 1,
+            numberOfOutputs: 0,
+          });
+          this.workletNode.port.onmessage = (ev) => {
+            const msg = ev.data;
+            if (!this.selfTesting || !msg || msg.type !== "mic_chunk") return;
+            if (els.micVuFill && typeof msg.vuLevel === "number") {
+              els.micVuFill.style.width = `${msg.vuLevel}%`;
+              if (els.micVuPct) els.micVuPct.textContent = `${msg.vuLevel}%`;
+            }
+          };
+          this.sourceNode.connect(this.workletNode);
+          setTimeout(() => {
+            if (this.selfTesting) {
+              this.stop(false);
+              showToast("انتهى الفحص الذاتي للمايك بنجاح");
+            }
+          }, 4000);
+        }
+      } catch (err) {
+        showToast(`فشل الفحص الذاتي: ${err.message}`);
+        this.forceStopLocal();
+      }
+    }
+  }
+
+  micUplink = new JisrMicUplink();
+
+  if (els.micPttBtn) {
+    const startPtt = (e) => {
+      e.preventDefault();
+      if (!micUplink.active || micUplink.mode !== "ptt") {
+        micUplink.startCapture("ptt");
+      }
+    };
+    const endPtt = () => {
+      if (micUplink.active && micUplink.mode === "ptt") {
+        micUplink.stop(true);
+      }
+    };
+    els.micPttBtn.addEventListener("pointerdown", startPtt);
+    els.micPttBtn.addEventListener("pointerup", endPtt);
+    els.micPttBtn.addEventListener("pointercancel", endPtt);
+    els.micPttBtn.addEventListener("keydown", (e) => {
+      if ((e.key === " " || e.key === "Enter") && !e.repeat) startPtt(e);
+    });
+    els.micPttBtn.addEventListener("keyup", (e) => {
+      if (e.key === " " || e.key === "Enter") endPtt();
+    });
+  }
+
+  if (els.micLiveToggleBtn) {
+    els.micLiveToggleBtn.addEventListener("click", () => {
+      if (micUplink.active && micUplink.mode === "live") {
+        micUplink.stop(true);
+      } else {
+        micUplink.startCapture("live");
+      }
+    });
+  }
+
+  if (els.micMuteBtn) {
+    els.micMuteBtn.addEventListener("click", () => {
+      micUplink.updateConfig({ muted: !micUplink.muted });
+    });
+  }
+
+  if (els.micSelfTestBtn) {
+    els.micSelfTestBtn.addEventListener("click", () => micUplink.runSelfTest());
+  }
+
+  if (els.micDeviceSelect) {
+    els.micDeviceSelect.addEventListener("change", () => {
+      micUplink.updateConfig({ target_device: els.micDeviceSelect.value || "default" });
+    });
+  }
+
+  if (els.micRateSelect) {
+    els.micRateSelect.addEventListener("change", () => {
+      const sr = Number(els.micRateSelect.value) || 48000;
+      micUplink.updateConfig({ sample_rate: sr });
+      if (micUplink.workletNode) {
+        micUplink.workletNode.port.postMessage({ type: "config", targetRate: sr });
+      }
+    });
+  }
+
+  if (els.micGainRange) {
+    els.micGainRange.addEventListener("input", () => {
+      const g = Number(els.micGainRange.value) || 1.0;
+      if (els.micGainVal) els.micGainVal.textContent = `${g.toFixed(1)}x`;
+      micUplink.updateConfig({ gain: g });
+    });
+  }
+
+  if (els.micGateRange) {
+    els.micGateRange.addEventListener("input", () => {
+      const pct = Number(els.micGateRange.value) || 0;
+      if (els.micGateVal) els.micGateVal.textContent = `${pct.toFixed(1)}%`;
+      micUplink.updateConfig({ noise_gate: pct / 100.0 });
+    });
+  }
+
+  window.addEventListener("pagehide", () => {
+    if (micUplink && micUplink.active) micUplink.stop(true);
+    if (audioPlayer && audioPlayer.playing) audioPlayer.stop(true);
+  });
 
   // =========================================================================
   // Wave 2: Streaming File Cage (`Jisr_Drops` + `Jisr_Send` + `/ws/files`)
@@ -2167,8 +3382,8 @@
     try {
       const snap = await api("/api/v1/files");
       renderFilesSnapshot(snap);
-    } catch {
-      // Handled gracefully
+    } catch (err) {
+      console.debug("files list:", err);
     }
   }
 
@@ -2206,7 +3421,8 @@
       let parsed = null;
       try {
         parsed = JSON.parse(xhr.responseText || "{}");
-      } catch {
+      } catch (err) {
+        console.warn("upload json parse:", err);
         parsed = null;
       }
       const payload = parsed && typeof parsed === "object" && "data" in parsed ? parsed.data : parsed;
@@ -2282,8 +3498,8 @@
           } else if (msg.type === "refresh") {
             refreshFilesList();
           }
-        } catch {
-          // Ignore malformed event
+        } catch (err) {
+          console.warn("filesWs frame:", err);
         }
       };
       ws.onclose = () => {
@@ -2294,8 +3510,8 @@
         }
       };
       ws.onerror = () => ws.close();
-    } catch {
-      // Ignore transient WS errors
+    } catch (err) {
+      console.debug("filesWs connect:", err);
     }
   }
 
@@ -2395,8 +3611,8 @@
     try {
       const nb = await api("/api/v1/net-bridge");
       renderNetBridgeStatus(nb);
-    } catch {
-      // Ignore
+    } catch (err) {
+      console.debug("net-bridge status:", err);
     }
   }
 
@@ -2430,8 +3646,8 @@
       try {
         await navigator.clipboard.writeText(els.netBridgeUser.textContent);
         showToast("اتنسخ اسم المستخدم");
-      } catch {
-        showToast("مقدرناش ننسخ تلقائي");
+      } catch (err) {
+        showToast(`مقدرناش ننسخ تلقائي: ${err.message}`);
       }
     });
   }
@@ -2440,8 +3656,8 @@
       try {
         await navigator.clipboard.writeText(els.netBridgePass.textContent);
         showToast("اتنسخت كلمة المرور المؤقتة");
-      } catch {
-        showToast("مقدرناش ننسخ تلقائي");
+      } catch (err) {
+        showToast(`مقدرناش ننسخ تلقائي: ${err.message}`);
       }
     });
   }
@@ -2450,8 +3666,8 @@
       try {
         await navigator.clipboard.writeText(els.adbReverseCmd.textContent);
         showToast("اتنسخ أمر ADB");
-      } catch {
-        showToast("مقدرناش ننسخ تلقائي");
+      } catch (err) {
+        showToast(`مقدرناش ننسخ تلقائي: ${err.message}`);
       }
     });
   }
@@ -2608,9 +3824,10 @@
       };
       try {
         recognition.start();
-      } catch {
+      } catch (err) {
         listening = false;
         els.aiMicBtn.classList.remove("is-active");
+        showToast(`تعذر تشغيل الميكروفون: ${err.message}`);
       }
     });
   })();
@@ -2655,6 +3872,7 @@
     if (data.telemetry) applyTelemetry(data.telemetry);
     if (data.pomodoro) renderPomodoro(data.pomodoro);
     if (data.lan) applyLanSummary(data.lan);
+    if (data.clipboard) renderClipboardSnapshot(data.clipboard);
     if (data.history) {
       if (Array.isArray(data.history)) renderHistory(data.history);
     }
@@ -2702,8 +3920,8 @@
       const data = await api("/api/v1/status");
       els.pairOverlay.classList.add("hidden");
       applyStatusPayload(data);
-    } catch {
-      // Handled by api()
+    } catch (err) {
+      console.debug("status sync:", err);
     }
   }
 
@@ -2729,8 +3947,8 @@
         try {
           const snap = JSON.parse(ev.data);
           applyTelemetry(snap);
-        } catch {
-          // Ignore malformed frame
+        } catch (err) {
+          console.warn("telemetryWs frame:", err);
         }
       };
       ws.onclose = () => {
@@ -2746,7 +3964,8 @@
       ws.onerror = () => {
         ws.close();
       };
-    } catch {
+    } catch (err) {
+      console.debug("telemetryWs reconnect:", err);
       els.wsStateBadge.textContent = "احتياطي";
       clearTimeout(telemetryReconnectTimer);
       telemetryReconnectTimer = setTimeout(connectTelemetryWs, 4000);
@@ -2791,16 +4010,24 @@
   ];
 
   async function quickSchedule(action, seconds) {
-    try {
-      const status = await api("/api/v1/power/schedule", {
-        method: "POST",
-        body: JSON.stringify({ action, mode: "duration", seconds, force: false, comment: "أمر سريع", replace_existing: true }),
-      });
-      applyStatusPayload(status);
-      showToast("اتفعّل المؤقت السريع");
-    } catch (err) {
-      showToast(`خطأ: ${err.message}`);
-    }
+    await requestPowerConfirmation({
+      action,
+      endpoint: "/api/v1/power/schedule",
+      payload: {
+        action,
+        mode: "duration",
+        seconds,
+        force: false,
+        comment: "أمر سريع",
+        replace_existing: true,
+      },
+      summaryText:
+        seconds === 0
+          ? `تنفيذ (${action}) فوراً الآن`
+          : `جدولة أمر سريع (${action}) بعد ${fmtHMS(seconds)}`,
+      cmdText: `shutdown /s /t ${seconds}`,
+      successToast: "اتفعّل أمر الطاقة السريع بنجاح",
+    });
   }
 
   async function executeSlashCommand(raw) {
@@ -2840,7 +4067,9 @@
         renderCountdown();
         els.eyeOverlay.classList.remove("hidden");
         state.nightMode = true;
-        api("/api/v1/media", { method: "POST", body: JSON.stringify({ command: "screen_off" }) }).catch(() => {});
+        api("/api/v1/media", { method: "POST", body: JSON.stringify({ command: "screen_off" }) }).catch((err) => {
+          showToast(`تعذر إطفاء الشاشة: ${err.message}`);
+        });
         showToast("اتفعّل الوضع الليلي الخافت");
       } else {
         const willOpen = els.eyeOverlay.classList.contains("hidden");
@@ -3022,6 +4251,7 @@
       els.cmdOverlay.classList.add("hidden");
       els.eyeOverlay.classList.add("hidden");
       closeAiConfirmModal();
+      closePowerConfirmModal();
     }
   });
 
@@ -3083,6 +4313,36 @@
         showToast("انتهت صلاحية تأكيد الأمر (30 ثانية)");
       }
     }
+
+    if (state.pendingPowerConfirm && state.pendingPowerExpiresIn > 0) {
+      state.pendingPowerExpiresIn -= 1;
+      if (els.powerConfirmCountdown) {
+        els.powerConfirmCountdown.textContent = `${state.pendingPowerExpiresIn}s`;
+      }
+      if (state.pendingPowerExpiresIn === 0) {
+        closePowerConfirmModal();
+        showToast("انتهت صلاحية رمز تأكيد الطاقة (30 ثانية)");
+      }
+    }
+
+    if (
+      state.clipboardSnapshot &&
+      state.clipboardSnapshot.privacy_paused &&
+      state.clipboardSnapshot.privacy_pause_remaining_secs > 0
+    ) {
+      state.clipboardSnapshot.privacy_pause_remaining_secs -= 1;
+      if (state.clipboardSnapshot.privacy_pause_remaining_secs === 0) {
+        state.clipboardSnapshot.privacy_paused = false;
+      }
+      if (els.clipPrivacyLabel) {
+        els.clipPrivacyLabel.textContent = state.clipboardSnapshot.privacy_paused
+          ? `إيقاف الخصوصية شغّال (${fmtMS(state.clipboardSnapshot.privacy_pause_remaining_secs)})`
+          : "إيقاف الخصوصية المؤقت (5 دقائق)";
+      }
+      if (els.clipPrivacyToggle) {
+        els.clipPrivacyToggle.checked = state.clipboardSnapshot.privacy_paused;
+      }
+    }
   }, 1000);
 
   setInterval(() => {
@@ -3121,11 +4381,14 @@
         loadDeck(),
         loadScratchpad(),
         refreshFilesList(),
+        refreshAudioDevices(),
         refreshAudioStatus(),
+        micUplink ? micUplink.refreshStatus() : Promise.resolve(),
         refreshNetBridgeStatus(),
       ]);
       refreshPreview();
       connectTelemetryWs();
+      connectClipboardWs();
       if (state.view === "continuity") {
         connectFilesWs();
       }

@@ -1,7 +1,9 @@
 //! Win32 Virtual Trackpad, UTF-16 Unicode Keyboard, Hotkeys, Media & Binary WebSocket Input.
 
+use crate::telemetry::is_critical_process;
 use serde_json::Value;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
+use sysinfo::{Pid, ProcessesToUpdate, System};
 use windows_sys::Win32::Foundation::POINT;
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
     keybd_event, mouse_event, SendInput, INPUT, INPUT_0, INPUT_KEYBOARD, KEYBDINPUT,
@@ -12,7 +14,8 @@ use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
     VK_VOLUME_UP,
 };
 use windows_sys::Win32::UI::WindowsAndMessaging::{
-    GetCursorPos, SendNotifyMessageW, SetCursorPos, HWND_BROADCAST, WM_SYSCOMMAND,
+    GetCursorPos, GetForegroundWindow, GetWindowThreadProcessId, SendNotifyMessageW, SetCursorPos,
+    HWND_BROADCAST, WM_SYSCOMMAND,
 };
 
 #[link(name = "user32")]
@@ -205,15 +208,113 @@ pub fn remote_label_ar(command: &str) -> Option<&'static str> {
     }
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum VoiceInputError {
+    Empty,
+    ForbiddenProcess(String),
+}
+
+pub fn is_forbidden_voice_process(pid: u32, name: &str) -> bool {
+    if is_critical_process(pid, name) {
+        return true;
+    }
+    let lower = name.trim().to_ascii_lowercase();
+    let stem = lower.strip_suffix(".exe").unwrap_or(&lower);
+    matches!(
+        stem,
+        "cmd"
+            | "powershell"
+            | "pwsh"
+            | "regedit"
+            | "mmc"
+            | "taskmgr"
+            | "wscript"
+            | "cscript"
+            | "mshta"
+    )
+}
+
 pub struct InputController {
     executor: Arc<dyn RemoteExecutor>,
+    check_live_foreground: bool,
+    fg_override_for_test: Mutex<Option<(u32, String)>>,
 }
 
 impl InputController {
     pub fn new(executor: Option<Arc<dyn RemoteExecutor>>) -> Arc<Self> {
+        let check_live_foreground = executor.is_none();
         Arc::new(Self {
             executor: executor.unwrap_or_else(|| Arc::new(Win32RemoteExecutor)),
+            check_live_foreground,
+            fg_override_for_test: Mutex::new(None),
         })
+    }
+
+    #[doc(hidden)]
+    pub fn set_foreground_process_for_test(&self, proc_info: Option<(u32, String)>) {
+        if let Ok(mut guard) = self.fg_override_for_test.lock() {
+            *guard = proc_info;
+        }
+    }
+
+    pub fn voice_to_cursor(&self, raw_text: &str) -> Result<usize, VoiceInputError> {
+        let sanitized: String = raw_text
+            .chars()
+            .map(|c| if c.is_control() { ' ' } else { c })
+            .collect::<String>()
+            .trim()
+            .chars()
+            .take(512)
+            .collect();
+        if sanitized.is_empty() {
+            return Err(VoiceInputError::Empty);
+        }
+
+        let target_proc = if let Some(ov) = self
+            .fg_override_for_test
+            .lock()
+            .ok()
+            .and_then(|g| g.clone())
+        {
+            Some(ov)
+        } else if self.check_live_foreground {
+            unsafe {
+                let hwnd = GetForegroundWindow();
+                if hwnd.is_null() {
+                    None
+                } else {
+                    let mut pid: u32 = 0;
+                    GetWindowThreadProcessId(hwnd, &mut pid);
+                    if pid == 0 {
+                        None
+                    } else {
+                        let mut sys = System::new();
+                        sys.refresh_processes(ProcessesToUpdate::Some(&[Pid::from_u32(pid)]), true);
+                        let name = sys
+                            .process(Pid::from_u32(pid))
+                            .map(|p| p.name().to_string_lossy().into_owned())
+                            .unwrap_or_default();
+                        Some((pid, name))
+                    }
+                }
+            }
+        } else {
+            None
+        };
+
+        if let Some((pid, name)) = target_proc {
+            if is_forbidden_voice_process(pid, &name) {
+                let label = if name.is_empty() {
+                    format!("PID {pid}")
+                } else {
+                    name
+                };
+                return Err(VoiceInputError::ForbiddenProcess(label));
+            }
+        }
+
+        self.executor.type_text(&sanitized);
+        Ok(sanitized.chars().count())
     }
 
     pub fn handle_input_control(&self, kind: &str, payload: &Value) -> Result<(), String> {

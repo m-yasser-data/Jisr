@@ -2,14 +2,16 @@
 //! and static embedded PWA assets (`web/*`).
 
 use crate::ai_brain::{AiError, AiOrchestrator};
-use crate::audio_relay::{AudioClientGuard, AudioRelayHub};
+use crate::audio_relay::{list_audio_output_devices, AudioClientGuard, AudioRelayHub};
 use crate::continuity::{
-    build_command_preview, compute_seconds_until_clock, ContinuityManager,
+    action_label_ar, build_command_preview, compute_seconds_until_clock, ClipboardWsEvent,
+    ContinuityManager,
 };
 use crate::deck::{DeckConfig, DeckManager};
 use crate::files::{DownloadError, FileCageManager, FileWsEvent, UploadError};
-use crate::input::InputController;
+use crate::input::{InputController, VoiceInputError};
 use crate::mcp::{McpDispatchOutcome, McpRuntime};
+use crate::mic_uplink::{list_uplink_devices, MicUplinkHub};
 use crate::net_bridge::NetBridgeManager;
 use crate::reports::{build_report_html, render_report_pdf};
 use crate::security::{
@@ -56,6 +58,7 @@ pub struct AppState {
     pub input: Arc<InputController>,
     pub telemetry: Arc<TelemetryHub>,
     pub audio: Arc<AudioRelayHub>,
+    pub mic: Arc<MicUplinkHub>,
     pub files: Arc<FileCageManager>,
     pub net_bridge: Arc<NetBridgeManager>,
     pub ai_brain: Arc<AiOrchestrator>,
@@ -288,12 +291,14 @@ fn build_full_status(state: &AppState, is_local_console: bool) -> Value {
         "awake_mode": status.awake_mode,
         "external_shutdown": status.external_shutdown,
         "history": status.history,
+        "clipboard": state.continuity.clipboard_snapshot(),
         "telemetry": &*telemetry,
         "pomodoro": pomodoro,
         "lan": build_lan_summary(state, is_local_console),
         "runtime_flags": {
             "net_bridge_enabled": state.tray_flags.net_bridge_enabled.load(Ordering::SeqCst),
             "audio_relay_enabled": state.tray_flags.audio_relay_enabled.load(Ordering::SeqCst),
+            "mic_uplink_enabled": state.mic.is_enabled(),
             "night_mode": state.ai_brain.is_night_mode(),
             "proxy_port": state.tray_flags.lan_port.load(Ordering::SeqCst)
         },
@@ -335,6 +340,7 @@ pub fn build_router(state: AppState) -> Router {
         .route("/api/v1/settings/autostart", post(post_settings_autostart))
         // Power & Continuity
         .route("/api/v1/status", get(get_status))
+        .route("/api/v1/power/challenge", post(post_power_challenge))
         .route("/api/v1/power/preview", post(post_power_preview))
         .route("/api/v1/power/schedule", post(post_power_schedule))
         .route("/api/v1/power/adjust", post(post_power_adjust))
@@ -346,6 +352,21 @@ pub fn build_router(state: AppState) -> Router {
         .route("/api/v1/power/abort", post(post_power_abort))
         .route("/api/v1/power/awake", post(post_power_awake))
         .route("/api/v1/clipboard", get(get_clipboard).post(post_clipboard))
+        .route("/api/v1/clipboard/clear", post(post_clipboard_clear))
+        .route(
+            "/api/v1/clipboard/privacy-pause",
+            post(post_clipboard_privacy_pause),
+        )
+        .route("/api/v1/continuity/share-drop", post(post_share_drop))
+        .route("/api/continuity/share-drop", post(post_share_drop))
+        .route(
+            "/api/v1/continuity/voice-to-cursor",
+            post(post_voice_to_cursor),
+        )
+        .route(
+            "/api/continuity/voice-to-cursor",
+            post(post_voice_to_cursor),
+        )
         .route("/api/v1/open-url", post(post_open_url))
         .route("/api/v1/scratchpad", get(get_scratchpad).put(put_scratchpad))
         // Input & Stream Deck
@@ -359,11 +380,17 @@ pub fn build_router(state: AppState) -> Router {
         .route("/api/v1/pomodoro", get(get_pomodoro).post(post_pomodoro))
         .route("/api/v1/reports/html", get(get_report_html))
         .route("/api/v1/reports/pdf", get(get_report_pdf))
-        // Wave 2 Real-Time Engines: AudioRelay, Streaming Files & Net-Bridge
+        // Wave 2 & 4B Real-Time Engines: Audio Hub, Mic Uplink, Streaming Files & Net-Bridge
+        .route("/api/v1/audio/devices", get(get_audio_devices))
         .route(
             "/api/v1/audio/status",
             get(get_audio_status).post(post_audio_status),
         )
+        .route(
+            "/api/v1/mic/status",
+            get(get_mic_status).post(post_mic_status),
+        )
+        .route("/api/v1/mic/selftest", post(post_mic_selftest))
         .route("/api/v1/files", get(get_files_list))
         .route(
             "/api/v1/files/upload",
@@ -382,7 +409,9 @@ pub fn build_router(state: AppState) -> Router {
         .route("/ws/telemetry", get(ws_telemetry))
         .route("/ws/input", get(ws_input))
         .route("/ws/audio", get(ws_audio))
+        .route("/ws/mic", get(ws_mic))
         .route("/ws/files", get(ws_files))
+        .route("/ws/clipboard", get(ws_clipboard))
         // Middleware Pipeline (Inner -> Outer; outer executes first on request)
         .layer(middleware::from_fn_with_state(
             state.clone(),
@@ -508,7 +537,7 @@ async fn host_origin_shield_mw(
 
     let path = req.uri().path();
     if is_mutating
-        && path.starts_with("/api/v1/")
+        && path.starts_with("/api/")
         && state.security.policy().auth.require_csrf_header
     {
         let csrf_ok = req
@@ -635,25 +664,25 @@ async fn serve_pair_page(
 
     let html = format!(
         r##"<!DOCTYPE html>
-<html lang="ar" dir="rtl">
+<html lang="ar" dir="rtl" data-theme="dark">
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>جِسر // ربط جهاز جديد (QR Pairing)</title>
   <link rel="stylesheet" href="/styles.css" />
 </head>
-<body style="background:#06090A;color:#F7FAF9;font-family:'Noto Sans Arabic','Segoe UI',sans-serif;padding:24px;display:flex;justify-content:center;align-items:center;min-height:100vh;margin:0;">
-  <main style="max-width:460px;width:100%;background:#0C191E;border:1px solid #27404A;border-radius:18px;padding:24px;text-align:center;">
-    <div style="display:inline-block;background:#393419;color:#FFDA44;padding:4px 12px;border-radius:999px;font-size:13px;font-weight:700;margin-bottom:12px;">إقران آمن لمرة واحدة // {remaining_secs} ثانية</div>
-    <h1 style="margin:0 0 8px 0;font-size:22px;">ربط جهاز جديد بجِسر</h1>
-    <p style="margin:0 0 18px 0;color:#ADC4CB;font-size:14px;line-height:1.8;">{lan_note}</p>
-    <div style="background:#F4F8F9;padding:14px;border-radius:16px;display:inline-block;margin-bottom:16px;">
-      <img src="/api/v1/auth/qr.svg" alt="Jisr Pairing QR Code" width="240" height="240" style="display:block;" />
+<body class="pair-standalone-body">
+  <main class="card pair-standalone-card">
+    <div class="badge badge-accent mono">إقران آمن لمرة واحدة // {remaining_secs} ثانية</div>
+    <h1 class="overlay-title">ربط جهاز جديد بجِسر</h1>
+    <p class="card-sub">{lan_note}</p>
+    <div class="qr-paper pair-standalone-qr">
+      <img src="/api/v1/auth/qr.svg" alt="Jisr Pairing QR Code" width="240" height="240" />
     </div>
-    <div style="background:#06090A;border:1px solid #27404A;border-radius:12px;padding:10px;margin-bottom:16px;word-break:break-all;font-family:'JetBrains Mono','Consolas',monospace;font-size:12px;color:#FFDA44;direction:ltr;">{pair_url}</div>
-    <div style="display:flex;gap:10px;justify-content:center;flex-wrap:wrap;">
-      <a href="/pair" style="background:#FFDA44;color:#071216;text-decoration:none;padding:10px 18px;border-radius:14px;font-weight:700;font-size:14px;">تحديث الكود</a>
-      <a href="/" style="background:#132D36;color:#F7FAF9;border:1px solid #27404A;text-decoration:none;padding:10px 18px;border-radius:14px;font-weight:600;font-size:14px;">لوحة التحكم الرئيسية</a>
+    <div class="cmd-preview-bar"><code class="cmd-preview-code mono ltr">{pair_url}</code></div>
+    <div class="cta-row pair-standalone-actions">
+      <a href="/pair" class="btn btn-primary">تحديث الكود</a>
+      <a href="/" class="btn btn-secondary">لوحة التحكم الرئيسية</a>
     </div>
   </main>
 </body>
@@ -672,8 +701,8 @@ async fn get_health(State(state): State<AppState>) -> Response {
         StatusCode::OK,
         json!({
             "app": "jisr",
-            "version": "1.0.0",
-            "wave": 2,
+            "version": "1.1.0",
+            "wave": "4B",
             "panic_locked": state.security.is_panic_locked()
         }),
     )
@@ -684,7 +713,7 @@ async fn get_schema() -> Response {
         StatusCode::OK,
         json!({
             "version": "v1",
-            "wave": 2,
+            "wave": "4B",
             "routes": [
                 "GET /api/v1/health",
                 "GET /api/v1/schema",
@@ -704,6 +733,7 @@ async fn get_schema() -> Response {
                 "POST /api/v1/settings/lan",
                 "POST /api/v1/settings/autostart",
                 "GET /api/v1/status",
+                "POST /api/v1/power/challenge",
                 "POST /api/v1/power/preview",
                 "POST /api/v1/power/schedule",
                 "POST /api/v1/power/adjust",
@@ -713,6 +743,10 @@ async fn get_schema() -> Response {
                 "POST /api/v1/power/awake",
                 "GET /api/v1/clipboard",
                 "POST /api/v1/clipboard",
+                "POST /api/v1/clipboard/clear",
+                "POST /api/v1/clipboard/privacy-pause",
+                "POST /api/continuity/share-drop",
+                "POST /api/v1/continuity/voice-to-cursor",
                 "POST /api/v1/open-url",
                 "GET /api/v1/scratchpad",
                 "PUT /api/v1/scratchpad",
@@ -727,8 +761,12 @@ async fn get_schema() -> Response {
                 "POST /api/v1/pomodoro",
                 "GET /api/v1/reports/html",
                 "GET /api/v1/reports/pdf",
+                "GET /api/v1/audio/devices",
                 "GET /api/v1/audio/status",
                 "POST /api/v1/audio/status",
+                "GET /api/v1/mic/status",
+                "POST /api/v1/mic/status",
+                "POST /api/v1/mic/selftest",
                 "GET /api/v1/files",
                 "POST /api/v1/files/upload",
                 "GET /api/v1/files/download/:name",
@@ -738,7 +776,7 @@ async fn get_schema() -> Response {
                 "POST /api/v1/ai/confirm",
                 "POST /mcp"
             ],
-            "websockets": ["/ws/telemetry", "/ws/input", "/ws/audio", "/ws/files"]
+            "websockets": ["/ws/telemetry", "/ws/input", "/ws/audio", "/ws/mic", "/ws/files", "/ws/clipboard"]
         }),
     )
 }
@@ -998,6 +1036,11 @@ async fn post_panic_lock(
         return resp;
     }
     state.security.trigger_panic_lock("local_console_api");
+    state.continuity.handle_panic_lock();
+    state.ai_brain.clear_pending_nonces();
+    state.net_bridge.handle_panic_lock();
+    state.audio.handle_panic_lock();
+    state.mic.handle_panic_lock();
     api_ok(StatusCode::OK, json!({ "panic_locked": true }))
 }
 
@@ -1086,6 +1129,52 @@ async fn get_status(
     api_ok(StatusCode::OK, build_full_status(&state, is_local))
 }
 
+fn caller_id_of(caller: &CallerAuth) -> String {
+    match caller {
+        CallerAuth::LocalConsole => "local_console".to_string(),
+        CallerAuth::Device(dev) => dev.id.clone(),
+    }
+}
+
+#[derive(Deserialize)]
+struct PowerChallengeRequest {
+    action: Option<String>,
+}
+
+async fn post_power_challenge(
+    State(state): State<AppState>,
+    ConnectInfo(peer_addr): ConnectInfo<SocketAddr>,
+    headers: HeaderMap,
+    Json(body): Json<PowerChallengeRequest>,
+) -> Response {
+    let caller = match require_session_or_console(&state, peer_addr.ip(), &headers) {
+        Ok(c) => c,
+        Err(resp) => return resp,
+    };
+    let caller_id = caller_id_of(&caller);
+    let action = body.action.as_deref().unwrap_or("shutdown").trim();
+    match state.continuity.issue_power_nonce(&caller_id, action) {
+        Ok((nonce, ttl_secs)) => {
+            state.security.audit(
+                "POWER_CONFIRM_CHALLENGE",
+                Some(peer_addr.ip()),
+                Some(&caller_id),
+                &format!("action={action} ttl={ttl_secs}s"),
+            );
+            api_ok(
+                StatusCode::OK,
+                json!({
+                    "confirm_nonce": nonce,
+                    "action": action,
+                    "action_ar": action_label_ar(action),
+                    "expires_in_secs": ttl_secs
+                }),
+            )
+        }
+        Err(e) => api_err(StatusCode::BAD_REQUEST, "INVALID_ACTION", e),
+    }
+}
+
 #[derive(Deserialize)]
 struct PowerScheduleRequest {
     action: Option<String>,
@@ -1095,6 +1184,7 @@ struct PowerScheduleRequest {
     force: Option<bool>,
     comment: Option<String>,
     replace_existing: Option<bool>,
+    confirm_nonce: Option<String>,
 }
 
 fn resolve_schedule_seconds(body: &PowerScheduleRequest) -> Result<u64, String> {
@@ -1143,7 +1233,30 @@ async fn post_power_schedule(
         Err(resp) => return resp,
     };
     let is_local = matches!(caller, CallerAuth::LocalConsole);
+    let caller_id = caller_id_of(&caller);
     let action = body.action.as_deref().unwrap_or("shutdown");
+
+    let raw_nonce = body.confirm_nonce.as_deref().unwrap_or("").trim();
+    if raw_nonce.is_empty() {
+        return api_err(
+            StatusCode::FORBIDDEN,
+            "CONFIRM_NONCE_REQUIRED",
+            "يتطلب تنفيذ أو جدولة أمر الطاقة رمز تأكيد صالح (confirm_nonce).",
+        );
+    }
+    if let Err(err) = state
+        .continuity
+        .consume_power_nonce(&caller_id, action, raw_nonce)
+    {
+        state.security.audit(
+            "POWER_CONFIRM_REJECTED",
+            Some(peer_addr.ip()),
+            Some(&caller_id),
+            &format!("action={action}"),
+        );
+        return api_err(StatusCode::FORBIDDEN, "INVALID_CONFIRM_NONCE", err);
+    }
+
     let secs = match resolve_schedule_seconds(&body) {
         Ok(s) => s,
         Err(e) => return api_err(StatusCode::BAD_REQUEST, "INVALID_TIME", e),
@@ -1156,7 +1269,15 @@ async fn post_power_schedule(
         .continuity
         .schedule(action, secs, force, comment, replace)
     {
-        Ok(_) => api_ok(StatusCode::OK, build_full_status(&state, is_local)),
+        Ok(_) => {
+            state.security.audit(
+                "POWER_ACTION_EXECUTED",
+                Some(peer_addr.ip()),
+                Some(&caller_id),
+                &format!("action={action} secs={secs} force={force}"),
+            );
+            api_ok(StatusCode::OK, build_full_status(&state, is_local))
+        }
         Err(e) => api_err(StatusCode::BAD_REQUEST, "SCHEDULE_FAILED", e),
     }
 }
@@ -1191,6 +1312,7 @@ struct SmartGuardRequest {
     threshold_percent: Option<u32>,
     target_seconds: Option<u64>,
     force: Option<bool>,
+    confirm_nonce: Option<String>,
 }
 
 async fn post_power_smart_guard(
@@ -1204,8 +1326,25 @@ async fn post_power_smart_guard(
         Err(resp) => return resp,
     };
     let is_local = matches!(caller, CallerAuth::LocalConsole);
+    let caller_id = caller_id_of(&caller);
     let kind = body.kind.as_deref().unwrap_or("idle");
     let action = body.action.as_deref().unwrap_or("shutdown");
+
+    let raw_nonce = body.confirm_nonce.as_deref().unwrap_or("").trim();
+    if raw_nonce.is_empty() {
+        return api_err(
+            StatusCode::FORBIDDEN,
+            "CONFIRM_NONCE_REQUIRED",
+            "يتطلب الحارس الذكي رمز تأكيد صالح (confirm_nonce).",
+        );
+    }
+    if let Err(err) = state
+        .continuity
+        .consume_power_nonce(&caller_id, action, raw_nonce)
+    {
+        return api_err(StatusCode::FORBIDDEN, "INVALID_CONFIRM_NONCE", err);
+    }
+
     let threshold = body.threshold_percent.unwrap_or(15);
     let target_secs = body.target_seconds.unwrap_or(900);
     let force = body.force.unwrap_or(false);
@@ -1277,9 +1416,16 @@ async fn get_clipboard(
     if let Err(resp) = require_session_or_console(&state, peer_addr.ip(), &headers) {
         return resp;
     }
+    let snapshot = state.continuity.clipboard_snapshot();
     match state.continuity.get_clipboard_text() {
-        Ok(text) => api_ok(StatusCode::OK, json!({ "text": text })),
-        Err(e) => api_err(StatusCode::INTERNAL_SERVER_ERROR, "CLIPBOARD_READ_ERR", e),
+        Ok(text) => api_ok(
+            StatusCode::OK,
+            json!({
+                "text": text,
+                "snapshot": snapshot
+            }),
+        ),
+        Err(e) => api_err(StatusCode::FORBIDDEN, "CLIPBOARD_SECRET_BLOCKED", e),
     }
 }
 
@@ -1298,8 +1444,164 @@ async fn post_clipboard(
         return resp;
     }
     match state.continuity.set_clipboard_text(&body.text) {
-        Ok(()) => api_ok(StatusCode::OK, json!({ "ok": true })),
+        Ok(()) => api_ok(
+            StatusCode::OK,
+            json!({
+                "ok": true,
+                "snapshot": state.continuity.clipboard_snapshot()
+            }),
+        ),
         Err(e) => api_err(StatusCode::INTERNAL_SERVER_ERROR, "CLIPBOARD_WRITE_ERR", e),
+    }
+}
+
+async fn post_clipboard_clear(
+    State(state): State<AppState>,
+    ConnectInfo(peer_addr): ConnectInfo<SocketAddr>,
+    headers: HeaderMap,
+) -> Response {
+    if let Err(resp) = require_session_or_console(&state, peer_addr.ip(), &headers) {
+        return resp;
+    }
+    state.continuity.clear_clipboard_history();
+    api_ok(
+        StatusCode::OK,
+        json!({
+            "cleared": true,
+            "snapshot": state.continuity.clipboard_snapshot()
+        }),
+    )
+}
+
+#[derive(Deserialize)]
+struct ClipboardPrivacyPauseRequest {
+    paused: bool,
+    duration_secs: Option<u64>,
+}
+
+async fn post_clipboard_privacy_pause(
+    State(state): State<AppState>,
+    ConnectInfo(peer_addr): ConnectInfo<SocketAddr>,
+    headers: HeaderMap,
+    Json(body): Json<ClipboardPrivacyPauseRequest>,
+) -> Response {
+    if let Err(resp) = require_session_or_console(&state, peer_addr.ip(), &headers) {
+        return resp;
+    }
+    let snapshot = state
+        .continuity
+        .set_clipboard_privacy_pause(body.paused, body.duration_secs);
+    api_ok(StatusCode::OK, json!({ "snapshot": snapshot }))
+}
+
+#[derive(Deserialize)]
+struct ShareDropRequest {
+    content: Option<String>,
+    text: Option<String>,
+    url: Option<String>,
+    open_if_url: Option<bool>,
+}
+
+async fn post_share_drop(
+    State(state): State<AppState>,
+    ConnectInfo(peer_addr): ConnectInfo<SocketAddr>,
+    headers: HeaderMap,
+    Json(body): Json<ShareDropRequest>,
+) -> Response {
+    if state.security.is_panic_locked() {
+        return api_err(
+            StatusCode::SERVICE_UNAVAILABLE,
+            "PANIC_LOCKED",
+            "تم إيقاف المشاركة السريعة بسبب تفعيل القفل الطارئ.",
+        );
+    }
+    if let Err(resp) = require_session_or_console(&state, peer_addr.ip(), &headers) {
+        return resp;
+    }
+    let raw = body
+        .content
+        .or(body.text)
+        .or(body.url)
+        .unwrap_or_default();
+    let open_if_url = body.open_if_url.unwrap_or(false);
+    match state.continuity.handle_share_drop(&raw, open_if_url) {
+        Ok(outcome) => api_ok(
+            StatusCode::OK,
+            json!({
+                "drop": outcome,
+                "snapshot": state.continuity.clipboard_snapshot()
+            }),
+        ),
+        Err(e) => api_err(StatusCode::BAD_REQUEST, "UNSAFE_URI_SCHEME", e),
+    }
+}
+
+#[derive(Deserialize)]
+struct VoiceToCursorRequest {
+    text: String,
+    lang: Option<String>,
+}
+
+async fn post_voice_to_cursor(
+    State(state): State<AppState>,
+    ConnectInfo(peer_addr): ConnectInfo<SocketAddr>,
+    headers: HeaderMap,
+    Json(body): Json<VoiceToCursorRequest>,
+) -> Response {
+    if state.security.is_panic_locked() {
+        return api_err(
+            StatusCode::SERVICE_UNAVAILABLE,
+            "PANIC_LOCKED",
+            "تم إيقاف الإملاء الصوتي بسبب تفعيل القفل الطارئ.",
+        );
+    }
+    let caller = match require_session_or_console(&state, peer_addr.ip(), &headers) {
+        Ok(c) => c,
+        Err(resp) => return resp,
+    };
+    let caller_id = caller_id_of(&caller);
+    let raw_lang = body.lang.as_deref().unwrap_or("ar-EG").trim();
+    let lang = if raw_lang.eq_ignore_ascii_case("en-US") {
+        "en-US"
+    } else {
+        "ar-EG"
+    };
+
+    match state.input.voice_to_cursor(&body.text) {
+        Ok(chars) => {
+            state.security.audit(
+                "VOICE_TO_CURSOR_OK",
+                Some(peer_addr.ip()),
+                Some(&caller_id),
+                &format!("lang={lang} chars={chars}"),
+            );
+            api_ok(
+                StatusCode::OK,
+                json!({
+                    "typed": true,
+                    "chars": chars,
+                    "lang": lang
+                }),
+            )
+        }
+        Err(VoiceInputError::Empty) => api_err(
+            StatusCode::BAD_REQUEST,
+            "EMPTY_VOICE_TEXT",
+            "النص الصوتي المرسل فارغ.",
+        ),
+        Err(VoiceInputError::ForbiddenProcess(proc_name)) => {
+            state.security.audit(
+                "VOICE_TO_CURSOR_BLOCKED_PROCESS",
+                Some(peer_addr.ip()),
+                Some(&caller_id),
+                &format!("target={proc_name}"),
+            );
+            api_err(
+                StatusCode::FORBIDDEN,
+                "FORBIDDEN_TARGET_PROCESS",
+                format!("محظور الإملاء الصوتي داخل نافذة نظام أو طرفية محمية ({proc_name})."),
+            )
+        }
     }
 }
 
@@ -1821,6 +2123,26 @@ async fn handle_ws_input(mut socket: WebSocket, state: AppState, device_id: Stri
 // Wave 2 Real-Time Engines: AudioRelay, Streaming Files & Net-Bridge
 // =============================================================================
 
+async fn get_audio_devices(
+    State(state): State<AppState>,
+    ConnectInfo(peer_addr): ConnectInfo<SocketAddr>,
+    headers: HeaderMap,
+) -> Response {
+    if let Err(resp) = require_session_or_console(&state, peer_addr.ip(), &headers) {
+        return resp;
+    }
+    let capture_devices = list_audio_output_devices();
+    let (uplink_devices, virtual_cable_detected) = list_uplink_devices();
+    api_ok(
+        StatusCode::OK,
+        json!({
+            "capture_devices": capture_devices,
+            "uplink_devices": uplink_devices,
+            "virtual_cable_detected": virtual_cable_detected
+        }),
+    )
+}
+
 async fn get_audio_status(
     State(state): State<AppState>,
     ConnectInfo(peer_addr): ConnectInfo<SocketAddr>,
@@ -1836,6 +2158,10 @@ async fn get_audio_status(
 struct AudioStatusUpdateRequest {
     enabled: Option<bool>,
     auto_dim: Option<bool>,
+    speaker_mode: Option<String>,
+    codec: Option<String>,
+    latency_preset: Option<String>,
+    device_name: Option<String>,
 }
 
 async fn post_audio_status(
@@ -1847,15 +2173,129 @@ async fn post_audio_status(
     if let Err(resp) = require_session_or_console(&state, peer_addr.ip(), &headers) {
         return resp;
     }
-    if let Some(auto_dim) = body.auto_dim {
-        let _ = state.audio.set_auto_dim(auto_dim, "api");
+    let speaker_arg = body.speaker_mode.clone().or_else(|| {
+        body.auto_dim.map(|d| {
+            if d {
+                "dim_1_percent".to_string()
+            } else {
+                "keep".to_string()
+            }
+        })
+    });
+    let dev_arg = body.device_name.as_ref().map(|d| {
+        let t = d.trim();
+        if t.is_empty() || t.eq_ignore_ascii_case("default") {
+            None
+        } else {
+            Some(t)
+        }
+    });
+
+    if let Err(e) = state.audio.configure(
+        dev_arg,
+        body.codec.as_deref(),
+        body.latency_preset.as_deref(),
+        speaker_arg.as_deref(),
+        "api",
+    ) {
+        let code = if e.contains("Feedback Loop") {
+            "FEEDBACK_LOOP_BLOCKED"
+        } else {
+            "AUDIO_CONFIG_ERROR"
+        };
+        return api_err(StatusCode::CONFLICT, code, e);
     }
+
     if let Some(enabled) = body.enabled {
         if let Err(e) = state.audio.set_enabled(enabled, "api") {
-            return api_err(StatusCode::CONFLICT, "AUDIO_ENABLE_BLOCKED", e);
+            let code = if e.contains("Feedback Loop") {
+                "FEEDBACK_LOOP_BLOCKED"
+            } else {
+                "AUDIO_ENABLE_BLOCKED"
+            };
+            return api_err(StatusCode::CONFLICT, code, e);
         }
     }
     api_ok(StatusCode::OK, state.audio.status())
+}
+
+async fn get_mic_status(
+    State(state): State<AppState>,
+    ConnectInfo(peer_addr): ConnectInfo<SocketAddr>,
+    headers: HeaderMap,
+) -> Response {
+    if let Err(resp) = require_session_or_console(&state, peer_addr.ip(), &headers) {
+        return resp;
+    }
+    api_ok(StatusCode::OK, state.mic.status())
+}
+
+#[derive(Deserialize)]
+struct MicStatusUpdateRequest {
+    enabled: Option<bool>,
+    muted: Option<bool>,
+    mode: Option<String>,
+    sample_rate: Option<u32>,
+    gain: Option<f32>,
+    noise_gate: Option<f32>,
+    target_device: Option<String>,
+}
+
+async fn post_mic_status(
+    State(state): State<AppState>,
+    ConnectInfo(peer_addr): ConnectInfo<SocketAddr>,
+    headers: HeaderMap,
+    Json(body): Json<MicStatusUpdateRequest>,
+) -> Response {
+    if let Err(resp) = require_session_or_console(&state, peer_addr.ip(), &headers) {
+        return resp;
+    }
+    let dev_arg = body.target_device.as_ref().map(|d| {
+        let t = d.trim();
+        if t.is_empty() || t.eq_ignore_ascii_case("default") {
+            None
+        } else {
+            Some(t)
+        }
+    });
+    if let Err(e) = state.mic.configure(
+        body.muted,
+        body.mode.as_deref(),
+        body.sample_rate,
+        body.gain,
+        body.noise_gate,
+        dev_arg,
+        "api",
+    ) {
+        let code = if e.contains("Feedback Loop") {
+            "FEEDBACK_LOOP_BLOCKED"
+        } else {
+            "MIC_CONFIG_ERROR"
+        };
+        return api_err(StatusCode::CONFLICT, code, e);
+    }
+    if let Some(enabled) = body.enabled {
+        if let Err(e) = state.mic.set_enabled(enabled, "api") {
+            let code = if e.contains("Feedback Loop") {
+                "FEEDBACK_LOOP_BLOCKED"
+            } else {
+                "MIC_ENABLE_BLOCKED"
+            };
+            return api_err(StatusCode::CONFLICT, code, e);
+        }
+    }
+    api_ok(StatusCode::OK, state.mic.status())
+}
+
+async fn post_mic_selftest(
+    State(state): State<AppState>,
+    ConnectInfo(peer_addr): ConnectInfo<SocketAddr>,
+    headers: HeaderMap,
+) -> Response {
+    if let Err(resp) = require_session_or_console(&state, peer_addr.ip(), &headers) {
+        return resp;
+    }
+    api_ok(StatusCode::OK, state.mic.selftest_device())
 }
 
 async fn get_files_list(
@@ -2097,12 +2537,19 @@ async fn handle_ws_audio(mut socket: WebSocket, state: AppState, device_id: Stri
         "sample_rate": meta.sample_rate,
         "channels": meta.channels,
         "format": meta.format,
+        "codec": meta.codec,
         "frame_ms": meta.frame_ms,
-        "auto_dim": state.audio.is_auto_dim(),
+        "latency_preset": meta.latency_preset,
+        "target_lead_ms": meta.target_lead_ms,
+        "max_lead_ms": meta.max_lead_ms,
+        "speaker_mode": meta.speaker_mode,
+        "auto_dim": meta.auto_dim,
     });
     if socket.send(Message::Text(meta_msg.to_string())).await.is_err() {
         return;
     }
+
+    let mut stats_tick = tokio::time::interval(std::time::Duration::from_millis(250));
 
     loop {
         tokio::select! {
@@ -2113,6 +2560,21 @@ async fn handle_ws_audio(mut socket: WebSocket, state: AppState, device_id: Stri
             rev = rev_rx.recv() => {
                 if matches!(rev, Ok(None)) || matches!(&rev, Ok(Some(id)) if id == &device_id) {
                     let _ = socket.send(Message::Close(None)).await;
+                    break;
+                }
+            }
+            _ = stats_tick.tick() => {
+                let st = state.audio.status();
+                let stats_msg = json!({
+                    "type": "stats",
+                    "vu_level": st.vu_level,
+                    "bitrate_kbps": st.bitrate_kbps,
+                    "dropped_frames": st.dropped_frames,
+                    "codec": st.codec,
+                    "latency_preset": st.latency_preset,
+                    "speaker_mode": st.speaker_mode,
+                });
+                if socket.send(Message::Text(stats_msg.to_string())).await.is_err() {
                     break;
                 }
             }
@@ -2127,8 +2589,13 @@ async fn handle_ws_audio(mut socket: WebSocket, state: AppState, device_id: Stri
                         "sample_rate": updated.sample_rate,
                         "channels": updated.channels,
                         "format": updated.format,
+                        "codec": updated.codec,
                         "frame_ms": updated.frame_ms,
-                        "auto_dim": state.audio.is_auto_dim(),
+                        "latency_preset": updated.latency_preset,
+                        "target_lead_ms": updated.target_lead_ms,
+                        "max_lead_ms": updated.max_lead_ms,
+                        "speaker_mode": updated.speaker_mode,
+                        "auto_dim": updated.auto_dim,
                     });
                     if socket.send(Message::Text(msg.to_string())).await.is_err() {
                         break;
@@ -2145,12 +2612,119 @@ async fn handle_ws_audio(mut socket: WebSocket, state: AppState, device_id: Stri
                             break;
                         }
                     }
-                    Err(broadcast::error::RecvError::Lagged(_)) => continue,
+                    Err(broadcast::error::RecvError::Lagged(skipped)) => {
+                        state.audio.record_dropped_frames(skipped);
+                        continue;
+                    }
                     Err(broadcast::error::RecvError::Closed) => break,
                 }
             }
             incoming = socket.recv() => {
                 match incoming {
+                    Some(Ok(Message::Close(_))) | None | Some(Err(_)) => break,
+                    _ => {}
+                }
+            }
+        }
+    }
+}
+
+async fn ws_mic(
+    State(state): State<AppState>,
+    ConnectInfo(peer_addr): ConnectInfo<SocketAddr>,
+    headers: HeaderMap,
+    RawQuery(raw_query): RawQuery,
+    ws: WebSocketUpgrade,
+) -> Response {
+    let device_id = match verify_ws_upgrade(&state, peer_addr.ip(), &headers, raw_query.as_deref()) {
+        Ok(id) => id,
+        Err(resp) => return resp,
+    };
+    if !state.mic.is_enabled() {
+        return api_err(
+            StatusCode::CONFLICT,
+            "MIC_DISABLED",
+            "مايك التابلت مقفول (Zero-Ghost-Mic). يجب التفعيل الصريح أولاً.",
+        );
+    }
+    ws.on_upgrade(move |socket| handle_ws_mic(socket, state, device_id))
+}
+
+async fn handle_ws_mic(mut socket: WebSocket, state: AppState, device_id: String) {
+    let mut panic_rx = state.security.subscribe_panic();
+    let mut rev_rx = state.security.subscribe_revocations();
+    let _mic_guard = match state.mic.register_client() {
+        Ok(g) => g,
+        Err(err) => {
+            let msg = json!({
+                "type": "error",
+                "code": "MIC_BUSY_OR_DISABLED",
+                "message": err
+            });
+            let _ = socket.send(Message::Text(msg.to_string())).await;
+            let _ = socket.send(Message::Close(None)).await;
+            return;
+        }
+    };
+
+    let init_msg = json!({
+        "type": "ready",
+        "status": state.mic.status()
+    });
+    if socket.send(Message::Text(init_msg.to_string())).await.is_err() {
+        return;
+    }
+
+    let mut vu_tick = tokio::time::interval(std::time::Duration::from_millis(120));
+
+    loop {
+        tokio::select! {
+            _ = panic_rx.recv() => {
+                let _ = socket.send(Message::Close(None)).await;
+                break;
+            }
+            rev = rev_rx.recv() => {
+                if matches!(rev, Ok(None)) || matches!(&rev, Ok(Some(id)) if id == &device_id) {
+                    let _ = socket.send(Message::Close(None)).await;
+                    break;
+                }
+            }
+            _ = vu_tick.tick() => {
+                if !state.mic.is_enabled() {
+                    let _ = socket.send(Message::Close(None)).await;
+                    break;
+                }
+                let st = state.mic.status();
+                let msg = json!({
+                    "type": "vu",
+                    "vu_level": st.vu_level,
+                    "live": st.live,
+                    "muted": st.muted
+                });
+                if socket.send(Message::Text(msg.to_string())).await.is_err() {
+                    break;
+                }
+            }
+            incoming = socket.recv() => {
+                match incoming {
+                    Some(Ok(Message::Binary(data))) => {
+                        if state.mic.ingest_binary_frame(&data).is_err() && !state.mic.is_enabled() {
+                            let _ = socket.send(Message::Close(None)).await;
+                            break;
+                        }
+                    }
+                    Some(Ok(Message::Text(txt))) => {
+                        if let Ok(val) = serde_json::from_str::<Value>(&txt) {
+                            let typ = val.get("type").and_then(|v| v.as_str()).unwrap_or("");
+                            if typ == "stop" {
+                                let _ = socket.send(Message::Close(None)).await;
+                                break;
+                            } else if typ == "mute" {
+                                let muted = val.get("muted").and_then(|v| v.as_bool());
+                                let _ = state.mic.configure(muted, None, None, None, None, None, "ws_mic");
+                            }
+                        }
+                    }
                     Some(Ok(Message::Close(_))) | None | Some(Err(_)) => break,
                     _ => {}
                 }
@@ -2202,6 +2776,67 @@ async fn handle_ws_files(mut socket: WebSocket, state: AppState, device_id: Stri
                 }
             }
             res = files_rx.recv() => {
+                match res {
+                    Ok(ev) => {
+                        if let Ok(text) = serde_json::to_string(&ev) {
+                            if socket.send(Message::Text(text)).await.is_err() {
+                                break;
+                            }
+                        }
+                    }
+                    Err(broadcast::error::RecvError::Lagged(_)) => continue,
+                    Err(broadcast::error::RecvError::Closed) => break,
+                }
+            }
+            incoming = socket.recv() => {
+                match incoming {
+                    Some(Ok(Message::Close(_))) | None | Some(Err(_)) => break,
+                    _ => {}
+                }
+            }
+        }
+    }
+}
+
+async fn ws_clipboard(
+    State(state): State<AppState>,
+    ConnectInfo(peer_addr): ConnectInfo<SocketAddr>,
+    headers: HeaderMap,
+    RawQuery(raw_query): RawQuery,
+    ws: WebSocketUpgrade,
+) -> Response {
+    let device_id = match verify_ws_upgrade(&state, peer_addr.ip(), &headers, raw_query.as_deref()) {
+        Ok(id) => id,
+        Err(resp) => return resp,
+    };
+    ws.on_upgrade(move |socket| handle_ws_clipboard(socket, state, device_id))
+}
+
+async fn handle_ws_clipboard(mut socket: WebSocket, state: AppState, device_id: String) {
+    let mut panic_rx = state.security.subscribe_panic();
+    let mut rev_rx = state.security.subscribe_revocations();
+    let mut clip_rx = state.continuity.subscribe_clipboard();
+
+    let initial = ClipboardWsEvent::Snapshot(state.continuity.clipboard_snapshot());
+    if let Ok(text) = serde_json::to_string(&initial) {
+        if socket.send(Message::Text(text)).await.is_err() {
+            return;
+        }
+    }
+
+    loop {
+        tokio::select! {
+            _ = panic_rx.recv() => {
+                let _ = socket.send(Message::Close(None)).await;
+                break;
+            }
+            rev = rev_rx.recv() => {
+                if matches!(rev, Ok(None)) || matches!(&rev, Ok(Some(id)) if id == &device_id) {
+                    let _ = socket.send(Message::Close(None)).await;
+                    break;
+                }
+            }
+            res = clip_rx.recv() => {
                 match res {
                     Ok(ev) => {
                         if let Ok(text) = serde_json::to_string(&ev) {

@@ -1,9 +1,15 @@
 //! Power scheduler, smart CPU/Idle guards, dedicated-thread Awake keeper, Event 1074/1075 sync,
 //! arboard clipboard sync, safe HTTP(S) URL launcher, and live Markdown scratchpad (`config/scratchpad.md`).
 
-use crate::security::atomic_write_file;
+use crate::ai_brain::contains_sensitive_secret;
+use crate::security::{atomic_write_file, ct_eq_str, random_hex_128};
 use chrono::{DateTime, Duration, Local, NaiveDateTime, SecondsFormat, Utc};
+use hmac::{Hmac, Mac};
+use rand::rngs::OsRng;
+use rand::RngCore;
 use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
+use std::collections::VecDeque;
 use std::fs;
 use std::os::windows::process::CommandExt;
 use std::path::{Path, PathBuf};
@@ -11,17 +17,31 @@ use std::process::Command;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{mpsc, Arc, Mutex};
 use std::time::{Duration as StdDuration, Instant};
+use subtle::ConstantTimeEq;
+use tokio::sync::broadcast;
 
+use windows_sys::Win32::Foundation::{CloseHandle, GetLastError, ERROR_SUCCESS, HANDLE, LUID};
+use windows_sys::Win32::Security::{
+    AdjustTokenPrivileges, LookupPrivilegeValueW, LUID_AND_ATTRIBUTES, SE_PRIVILEGE_ENABLED,
+    TOKEN_ADJUST_PRIVILEGES, TOKEN_PRIVILEGES, TOKEN_QUERY,
+};
 use windows_sys::Win32::System::Power::{
     SetSuspendState, SetThreadExecutionState, ES_CONTINUOUS, ES_DISPLAY_REQUIRED,
     ES_SYSTEM_REQUIRED,
 };
 use windows_sys::Win32::System::Shutdown::LockWorkStation;
 use windows_sys::Win32::System::SystemInformation::GetTickCount64;
+use windows_sys::Win32::System::Threading::{GetCurrentProcess, OpenProcessToken};
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::{GetLastInputInfo, LASTINPUTINFO};
+
+type HmacSha256 = Hmac<Sha256>;
 
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 const MAX_CLIPBOARD_CHARS: usize = 16_384;
+const MAX_CLIPBOARD_HISTORY: usize = 20;
+const DEFAULT_PRIVACY_PAUSE_SECS: u64 = 300;
+const POWER_CONFIRM_TTL_SECS: u64 = 30;
+const MAX_POWER_CONFIRM_NONCES: usize = 64;
 const MAX_SCRATCHPAD_BYTES: usize = 256 * 1024;
 
 pub trait CommandRunner: Send + Sync {
@@ -29,14 +49,28 @@ pub trait CommandRunner: Send + Sync {
 }
 
 pub trait SoftExecutor: Send + Sync {
-    fn execute(&self, action: &str);
+    fn execute(&self, action: &str) -> Result<(), String>;
 }
 
 pub struct SystemRunner;
 
+fn resolve_system32_program(program: &str) -> PathBuf {
+    if matches!(program, "shutdown" | "wevtutil") {
+        let root = std::env::var_os("SystemRoot")
+            .map(PathBuf::from)
+            .unwrap_or_else(|| PathBuf::from(r"C:\Windows"));
+        let candidate = root.join("System32").join(format!("{program}.exe"));
+        if candidate.is_file() {
+            return candidate;
+        }
+    }
+    PathBuf::from(program)
+}
+
 impl CommandRunner for SystemRunner {
     fn run(&self, program: &str, args: &[String]) -> (i32, String) {
-        match Command::new(program)
+        let resolved = resolve_system32_program(program);
+        match Command::new(resolved)
             .args(args)
             .creation_flags(CREATE_NO_WINDOW)
             .output()
@@ -52,22 +86,99 @@ impl CommandRunner for SystemRunner {
     }
 }
 
+fn enable_shutdown_privilege() -> Result<(), String> {
+    unsafe {
+        let mut token: HANDLE = std::ptr::null_mut();
+        if OpenProcessToken(
+            GetCurrentProcess(),
+            TOKEN_ADJUST_PRIVILEGES | TOKEN_QUERY,
+            &mut token,
+        ) == 0
+        {
+            return Err(format!(
+                "تعذر فتح صلاحيات العملية (OpenProcessToken err={})",
+                GetLastError()
+            ));
+        }
+
+        let priv_name: Vec<u16> = "SeShutdownPrivilege"
+            .encode_utf16()
+            .chain(std::iter::once(0))
+            .collect();
+        let mut luid = LUID {
+            LowPart: 0,
+            HighPart: 0,
+        };
+        if LookupPrivilegeValueW(std::ptr::null(), priv_name.as_ptr(), &mut luid) == 0 {
+            let err = GetLastError();
+            let _ = CloseHandle(token);
+            return Err(format!(
+                "تعذر العثور على صلاحية الإغلاق (LookupPrivilegeValueW err={err})"
+            ));
+        }
+
+        let tp = TOKEN_PRIVILEGES {
+            PrivilegeCount: 1,
+            Privileges: [LUID_AND_ATTRIBUTES {
+                Luid: luid,
+                Attributes: SE_PRIVILEGE_ENABLED,
+            }],
+        };
+        let ok = AdjustTokenPrivileges(
+            token,
+            0,
+            &tp,
+            0,
+            std::ptr::null_mut(),
+            std::ptr::null_mut(),
+        );
+        let last_err = GetLastError();
+        let _ = CloseHandle(token);
+        if ok == 0 || last_err != ERROR_SUCCESS {
+            return Err(format!(
+                "رفض نظام Windows منح صلاحية SeShutdownPrivilege (err={last_err})"
+            ));
+        }
+        Ok(())
+    }
+}
+
 pub struct Win32SoftExecutor;
 
 impl SoftExecutor for Win32SoftExecutor {
-    fn execute(&self, action: &str) {
+    fn execute(&self, action: &str) -> Result<(), String> {
         unsafe {
             match action {
                 "sleep" => {
-                    SetSuspendState(0, 0, 0);
+                    enable_shutdown_privilege()?;
+                    if SetSuspendState(0, 0, 0) == 0 {
+                        return Err(format!(
+                            "فشل تفعيل وضع السكون على Windows (SetSuspendState err={})",
+                            GetLastError()
+                        ));
+                    }
+                    Ok(())
                 }
                 "hibernate" => {
-                    SetSuspendState(1, 0, 0);
+                    enable_shutdown_privilege()?;
+                    if SetSuspendState(1, 0, 0) == 0 {
+                        return Err(format!(
+                            "فشل تفعيل وضع الإسبات — تأكد أن Hibernate مفعل على النظام (err={})",
+                            GetLastError()
+                        ));
+                    }
+                    Ok(())
                 }
                 "lock" => {
-                    LockWorkStation();
+                    if LockWorkStation() == 0 {
+                        return Err(format!(
+                            "فشل قفل شاشة Windows (LockWorkStation err={})",
+                            GetLastError()
+                        ));
+                    }
+                    Ok(())
                 }
-                _ => {}
+                _ => Err(format!("إجراء الطاقة غير مدعوم: {action}")),
             }
         }
     }
@@ -338,6 +449,167 @@ pub struct ScratchpadData {
     pub bytes: usize,
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ClipboardHistoryItem {
+    pub id: u64,
+    pub text: String,
+    pub source: String,
+    pub timestamp: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ClipboardSyncSnapshot {
+    pub items: Vec<ClipboardHistoryItem>,
+    pub privacy_paused: bool,
+    pub privacy_pause_remaining_secs: u64,
+    pub blocked_secrets_count: u64,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(tag = "type", rename_all = "snake_case")]
+pub enum ClipboardWsEvent {
+    Snapshot(ClipboardSyncSnapshot),
+    Clipped {
+        item: ClipboardHistoryItem,
+        privacy_paused: bool,
+        privacy_pause_remaining_secs: u64,
+    },
+    Cleared,
+    PrivacyState {
+        privacy_paused: bool,
+        privacy_pause_remaining_secs: u64,
+    },
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ClipboardIngestOutcome {
+    Pushed(String),
+    Duplicate,
+    Empty,
+    Paused,
+    BlockedSecret,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct ShareDropOutcome {
+    pub kind: String,
+    pub content: String,
+    pub opened_on_pc: bool,
+    pub item: Option<ClipboardHistoryItem>,
+}
+
+struct ClipboardRamState {
+    items: VecDeque<ClipboardHistoryItem>,
+    next_id: u64,
+    last_seen_digest: String,
+    privacy_pause_until: Option<Instant>,
+    blocked_secrets_count: u64,
+}
+
+impl Default for ClipboardRamState {
+    fn default() -> Self {
+        Self {
+            items: VecDeque::with_capacity(MAX_CLIPBOARD_HISTORY),
+            next_id: 1,
+            last_seen_digest: String::new(),
+            privacy_pause_until: None,
+            blocked_secrets_count: 0,
+        }
+    }
+}
+
+struct PendingPowerNonce {
+    nonce: String,
+    hmac_tag: [u8; 32],
+    caller_id: String,
+    action: String,
+    expires_at: Instant,
+    used: bool,
+}
+
+fn sha256_hex(text: &str) -> String {
+    let mut h = Sha256::new();
+    h.update(text.as_bytes());
+    hex::encode(h.finalize())
+}
+
+pub fn validate_share_drop_payload(raw: &str) -> Result<(String, bool), String> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return Err("المحتوى المرسل فارغ.".to_string());
+    }
+    if trimmed.chars().count() > MAX_CLIPBOARD_CHARS {
+        return Err("حجم النص يتجاوز الحد المسموح به.".to_string());
+    }
+
+    let lower = trimmed.to_ascii_lowercase();
+    for banned_prefix in [
+        "file:",
+        "javascript:",
+        "vbscript:",
+        "data:",
+        "cmd:",
+        "powershell:",
+        "pwsh:",
+        "ms-",
+        "wscript:",
+        "cscript:",
+        "mshta:",
+        "about:",
+        "blob:",
+    ] {
+        if lower.starts_with(banned_prefix) {
+            return Err("مرفوض: مخطط الرابط غير آمن. يُسمح فقط بالنصوص أو روابط http(s)://.".to_string());
+        }
+    }
+
+    // Check if single-token URI with any scheme
+    if !trimmed.chars().any(|c| c.is_whitespace()) {
+        if let Some((scheme, rest)) = trimmed.split_once(':') {
+            let valid_scheme_syntax = scheme.len() >= 2
+                && scheme
+                    .chars()
+                    .next()
+                    .map(|c| c.is_ascii_alphabetic())
+                    .unwrap_or(false)
+                && scheme
+                    .chars()
+                    .all(|c| c.is_ascii_alphanumeric() || matches!(c, '+' | '-' | '.'));
+            if valid_scheme_syntax && !rest.is_empty() {
+                if scheme.eq_ignore_ascii_case("http") || scheme.eq_ignore_ascii_case("https") {
+                    let safe_url = validate_safe_http_url(trimmed)?;
+                    return Ok((safe_url, true));
+                }
+                return Err(format!(
+                    "مرفوض: المخطط ({scheme}:) غير مسموح به. يُسمح فقط بـ http:// أو https://."
+                ));
+            }
+        }
+    } else {
+        // Multi-word plain text: still block embedded dangerous scheme URIs
+        for token in trimmed.split_whitespace() {
+            let clean_tok = token.trim_matches(&['"', '\'', '<', '>', '(', ')', '[', ']'][..]);
+            let tok_lower = clean_tok.to_ascii_lowercase();
+            for banned in [
+                "file://",
+                "file:/",
+                "javascript:",
+                "vbscript:",
+                "cmd://",
+                "powershell://",
+                "ms-msdt:",
+                "ms-settings:",
+            ] {
+                if tok_lower.starts_with(banned) {
+                    return Err("مرفوض: يحتوي النص على رابط ذي مخطط محظور أمنيًا.".to_string());
+                }
+            }
+        }
+    }
+
+    Ok((trimmed.to_string(), false))
+}
+
 #[derive(Debug, Clone)]
 struct WindowsEventInfo {
     event_id: u32,
@@ -404,6 +676,19 @@ pub struct ContinuityManager {
     soft_generation: Arc<AtomicU64>,
     scratchpad_lock: Mutex<()>,
     inner: Arc<Mutex<InnerState>>,
+    power_hmac_key: [u8; 32],
+    power_nonces: Mutex<Vec<PendingPowerNonce>>,
+    clipboard_ram: Mutex<ClipboardRamState>,
+    clipboard_tx: broadcast::Sender<ClipboardWsEvent>,
+}
+
+impl Drop for ContinuityManager {
+    fn drop(&mut self) {
+        if let Ok(mut guard) = self.clipboard_ram.lock() {
+            guard.items.clear();
+            guard.last_seen_digest.clear();
+        }
+    }
 }
 
 impl ContinuityManager {
@@ -452,6 +737,10 @@ impl ContinuityManager {
             None
         };
 
+        let mut power_hmac_key = [0u8; 32];
+        OsRng.fill_bytes(&mut power_hmac_key);
+        let (clipboard_tx, _) = broadcast::channel(32);
+
         Arc::new(Self {
             state_path,
             scratchpad_path,
@@ -468,6 +757,10 @@ impl ContinuityManager {
                 history: persisted.history.into_iter().take(50).collect(),
                 event_cache: None,
             })),
+            power_hmac_key,
+            power_nonces: Mutex::new(Vec::new()),
+            clipboard_ram: Mutex::new(ClipboardRamState::default()),
+            clipboard_tx,
         })
     }
 
@@ -839,17 +1132,54 @@ impl ContinuityManager {
                 }
                 if code != 0 {
                     return Err(if out.is_empty() {
-                        format!("shutdown.exe failed with exit code {code}")
+                        format!("فشل تنفيذ shutdown.exe برمز خطأ {code}")
                     } else {
                         out
                     });
                 }
                 inner.event_cache = None;
+                if seconds == 0 {
+                    inner.timer.active = false;
+                    Self::record_history_locked(
+                        &mut inner,
+                        "executed",
+                        action,
+                        0,
+                        "تنفيذ فوري مؤكد",
+                        "jisr",
+                    );
+                    Self::save_locked(&self.state_path, &inner);
+                    drop(inner);
+                    return Ok(self.get_status());
+                }
             } else if seconds == 0 {
-                Self::record_history_locked(&mut inner, "executed", action, 0, "تنفيذ فوري", "jisr");
-                Self::save_locked(&self.state_path, &inner);
                 drop(inner);
-                self.soft_executor.execute(action);
+                if let Err(err) = self.soft_executor.execute(action) {
+                    if let Ok(mut guard) = self.inner.lock() {
+                        Self::record_history_locked(
+                            &mut guard,
+                            "failed",
+                            action,
+                            0,
+                            &err,
+                            "jisr",
+                        );
+                        Self::save_locked(&self.state_path, &guard);
+                    }
+                    return Err(err);
+                }
+                if let Ok(mut guard) = self.inner.lock() {
+                    guard.timer.active = false;
+                    Self::record_history_locked(
+                        &mut guard,
+                        "executed",
+                        action,
+                        0,
+                        "تنفيذ فوري مؤكد",
+                        "jisr",
+                    );
+                    Self::save_locked(&self.state_path, &guard);
+                }
                 return Ok(self.get_status());
             } else {
                 let gen_ref = Arc::clone(&self.soft_generation);
@@ -870,19 +1200,29 @@ impl ContinuityManager {
                     if gen_ref.load(Ordering::SeqCst) != gen_id {
                         return;
                     }
+                    let exec_res = exec_ref.execute(&act_owned);
                     if let Ok(mut guard) = inner_ref.lock() {
                         guard.timer.active = false;
-                        Self::record_history_locked(
-                            &mut guard,
-                            "executed",
-                            &act_owned,
-                            seconds,
-                            "تم التنفيذ التلقائي عند انتهاء المؤقت",
-                            "jisr",
-                        );
+                        match exec_res {
+                            Ok(()) => Self::record_history_locked(
+                                &mut guard,
+                                "executed",
+                                &act_owned,
+                                seconds,
+                                "تم التنفيذ التلقائي عند انتهاء المؤقت",
+                                "jisr",
+                            ),
+                            Err(ref err) => Self::record_history_locked(
+                                &mut guard,
+                                "failed",
+                                &act_owned,
+                                seconds,
+                                err,
+                                "jisr",
+                            ),
+                        }
                         Self::save_locked(&path_clone, &guard);
                     }
-                    exec_ref.execute(&act_owned);
                 });
             }
 
@@ -947,11 +1287,330 @@ impl ContinuityManager {
     }
 
     pub fn get_clipboard_text(&self) -> Result<String, String> {
-        get_clipboard_text()
+        if self.enable_event_probe {
+            let text = get_clipboard_text()?;
+            if contains_sensitive_secret(&text) {
+                return Err("تم حجب قراءة الحافظة لاحتوائها على مفتاح سري أو رمز توثيق.".to_string());
+            }
+            Ok(text)
+        } else {
+            let guard = self
+                .clipboard_ram
+                .lock()
+                .map_err(|_| "Clipboard lock poisoned".to_string())?;
+            Ok(guard
+                .items
+                .front()
+                .map(|i| i.text.clone())
+                .unwrap_or_default())
+        }
     }
 
     pub fn set_clipboard_text(&self, text: &str) -> Result<(), String> {
-        set_clipboard_text(text)
+        let limited: String = text.chars().take(MAX_CLIPBOARD_CHARS).collect();
+        if self.enable_event_probe {
+            set_clipboard_text(&limited)?;
+        }
+        if !limited.trim().is_empty() && !contains_sensitive_secret(&limited) {
+            let _ = self.push_clipboard_ram_item(&limited, "tablet", true);
+        }
+        Ok(())
+    }
+
+    fn compute_power_nonce_tag(&self, caller_id: &str, action: &str, nonce: &str) -> [u8; 32] {
+        let mut mac =
+            HmacSha256::new_from_slice(&self.power_hmac_key).expect("32-byte HMAC key");
+        mac.update(caller_id.as_bytes());
+        mac.update(b":");
+        mac.update(action.as_bytes());
+        mac.update(b":");
+        mac.update(nonce.as_bytes());
+        let out = mac.finalize().into_bytes();
+        let mut arr = [0u8; 32];
+        arr.copy_from_slice(&out);
+        arr
+    }
+
+    pub fn issue_power_nonce(&self, caller_id: &str, action: &str) -> Result<(String, u64), String> {
+        let act = action.trim().to_ascii_lowercase();
+        if !matches!(
+            act.as_str(),
+            "shutdown" | "restart" | "sleep" | "hibernate" | "lock"
+        ) {
+            return Err(format!("إجراء الطاقة غير مدعوم: {action}"));
+        }
+        let nonce = random_hex_128();
+        let hmac_tag = self.compute_power_nonce_tag(caller_id, &act, &nonce);
+        let expires_at = Instant::now() + StdDuration::from_secs(POWER_CONFIRM_TTL_SECS);
+
+        if let Ok(mut guard) = self.power_nonces.lock() {
+            let now = Instant::now();
+            guard.retain(|p| !p.used && now <= p.expires_at);
+            if guard.len() >= MAX_POWER_CONFIRM_NONCES {
+                let excess = (guard.len() + 1) - MAX_POWER_CONFIRM_NONCES;
+                guard.drain(0..excess);
+            }
+            guard.push(PendingPowerNonce {
+                nonce: nonce.clone(),
+                hmac_tag,
+                caller_id: caller_id.to_string(),
+                action: act,
+                expires_at,
+                used: false,
+            });
+        }
+        Ok((nonce, POWER_CONFIRM_TTL_SECS))
+    }
+
+    pub fn consume_power_nonce(
+        &self,
+        caller_id: &str,
+        action: &str,
+        nonce: &str,
+    ) -> Result<(), String> {
+        let trimmed = nonce.trim();
+        if trimmed.is_empty() {
+            return Err("يتطلب تنفيذ أمر الطاقة رمز تأكيد (confirm_nonce).".to_string());
+        }
+        let act = action.trim().to_ascii_lowercase();
+        let expected_tag = self.compute_power_nonce_tag(caller_id, &act, trimmed);
+
+        let mut guard = self
+            .power_nonces
+            .lock()
+            .map_err(|_| "Power nonce lock poisoned".to_string())?;
+        let now = Instant::now();
+        guard.retain(|p| !p.used && now <= p.expires_at);
+
+        let mut found_idx: Option<usize> = None;
+        for (idx, item) in guard.iter().enumerate() {
+            let nonce_ok = ct_eq_str(&item.nonce, trimmed);
+            let caller_ok = ct_eq_str(&item.caller_id, caller_id);
+            let action_ok = ct_eq_str(&item.action, &act);
+            let tag_ok = bool::from(item.hmac_tag.ct_eq(&expected_tag));
+            if nonce_ok && caller_ok && action_ok && tag_ok && !item.used && now <= item.expires_at
+            {
+                found_idx = Some(idx);
+                break;
+            }
+        }
+
+        if let Some(idx) = found_idx {
+            guard.remove(idx);
+            Ok(())
+        } else {
+            Err("رمز تأكيد الطاقة غير صالح أو منتهي الصلاحية أو مُستخدم مسبقًا.".to_string())
+        }
+    }
+
+    pub fn clear_power_nonces(&self) {
+        if let Ok(mut guard) = self.power_nonces.lock() {
+            guard.clear();
+        }
+    }
+
+    #[doc(hidden)]
+    pub fn force_expire_power_nonces_for_test(&self) {
+        if let Ok(mut guard) = self.power_nonces.lock() {
+            let past = Instant::now()
+                .checked_sub(StdDuration::from_secs(1))
+                .unwrap_or_else(Instant::now);
+            for item in guard.iter_mut() {
+                item.expires_at = past;
+            }
+            std::thread::sleep(StdDuration::from_millis(2));
+        }
+    }
+
+    fn privacy_state_locked(state: &mut ClipboardRamState) -> (bool, u64) {
+        if let Some(until) = state.privacy_pause_until {
+            let now = Instant::now();
+            if until > now {
+                return (true, (until - now).as_secs().max(1));
+            }
+            state.privacy_pause_until = None;
+        }
+        (false, 0)
+    }
+
+    fn snapshot_from_locked(state: &mut ClipboardRamState) -> ClipboardSyncSnapshot {
+        let (paused, rem) = Self::privacy_state_locked(state);
+        ClipboardSyncSnapshot {
+            items: state.items.iter().cloned().collect(),
+            privacy_paused: paused,
+            privacy_pause_remaining_secs: rem,
+            blocked_secrets_count: state.blocked_secrets_count,
+        }
+    }
+
+    pub fn is_clipboard_privacy_paused(&self) -> (bool, u64) {
+        if let Ok(mut guard) = self.clipboard_ram.lock() {
+            return Self::privacy_state_locked(&mut guard);
+        }
+        (false, 0)
+    }
+
+    pub fn set_clipboard_privacy_pause(
+        &self,
+        paused: bool,
+        duration_secs: Option<u64>,
+    ) -> ClipboardSyncSnapshot {
+        let mut guard = self
+            .clipboard_ram
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        if paused {
+            let secs = duration_secs
+                .unwrap_or(DEFAULT_PRIVACY_PAUSE_SECS)
+                .clamp(10, 3600);
+            guard.privacy_pause_until = Some(Instant::now() + StdDuration::from_secs(secs));
+        } else {
+            guard.privacy_pause_until = None;
+        }
+        let snap = Self::snapshot_from_locked(&mut guard);
+        drop(guard);
+        let _ = self.clipboard_tx.send(ClipboardWsEvent::PrivacyState {
+            privacy_paused: snap.privacy_paused,
+            privacy_pause_remaining_secs: snap.privacy_pause_remaining_secs,
+        });
+        snap
+    }
+
+    pub fn clipboard_snapshot(&self) -> ClipboardSyncSnapshot {
+        let mut guard = self
+            .clipboard_ram
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        Self::snapshot_from_locked(&mut guard)
+    }
+
+    pub fn clear_clipboard_history(&self) {
+        if let Ok(mut guard) = self.clipboard_ram.lock() {
+            guard.items.clear();
+            guard.last_seen_digest.clear();
+        }
+        let _ = self.clipboard_tx.send(ClipboardWsEvent::Cleared);
+    }
+
+    pub fn handle_panic_lock(&self) {
+        self.clear_clipboard_history();
+        self.clear_power_nonces();
+    }
+
+    pub fn subscribe_clipboard(&self) -> broadcast::Receiver<ClipboardWsEvent> {
+        self.clipboard_tx.subscribe()
+    }
+
+    fn push_clipboard_ram_item(
+        &self,
+        clean_text: &str,
+        source: &str,
+        broadcast_event: bool,
+    ) -> ClipboardHistoryItem {
+        let digest = sha256_hex(clean_text);
+        let mut guard = self
+            .clipboard_ram
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        let (paused, rem) = Self::privacy_state_locked(&mut guard);
+        guard.last_seen_digest = digest;
+        guard.items.retain(|existing| existing.text != clean_text);
+        let item = ClipboardHistoryItem {
+            id: guard.next_id,
+            text: clean_text.to_string(),
+            source: source.to_string(),
+            timestamp: Utc::now().to_rfc3339_opts(SecondsFormat::Secs, true),
+        };
+        guard.next_id += 1;
+        guard.items.push_front(item.clone());
+        while guard.items.len() > MAX_CLIPBOARD_HISTORY {
+            guard.items.pop_back();
+        }
+        drop(guard);
+        if broadcast_event {
+            let _ = self.clipboard_tx.send(ClipboardWsEvent::Clipped {
+                item: item.clone(),
+                privacy_paused: paused,
+                privacy_pause_remaining_secs: rem,
+            });
+        }
+        item
+    }
+
+    pub fn ingest_pc_clipboard_sample(&self, raw: &str) -> ClipboardIngestOutcome {
+        let limited: String = raw.chars().take(MAX_CLIPBOARD_CHARS).collect();
+        let trimmed = limited.trim();
+        if trimmed.is_empty() {
+            return ClipboardIngestOutcome::Empty;
+        }
+        let digest = sha256_hex(trimmed);
+
+        {
+            let mut guard = self
+                .clipboard_ram
+                .lock()
+                .unwrap_or_else(|e| e.into_inner());
+            let (paused, _) = Self::privacy_state_locked(&mut guard);
+            if paused {
+                guard.last_seen_digest = digest;
+                return ClipboardIngestOutcome::Paused;
+            }
+            if guard.last_seen_digest == digest {
+                return ClipboardIngestOutcome::Duplicate;
+            }
+            if contains_sensitive_secret(trimmed) {
+                guard.last_seen_digest = digest;
+                guard.blocked_secrets_count += 1;
+                return ClipboardIngestOutcome::BlockedSecret;
+            }
+        }
+
+        let item = self.push_clipboard_ram_item(trimmed, "pc", true);
+        ClipboardIngestOutcome::Pushed(item.text)
+    }
+
+    pub fn poll_os_clipboard_once(&self) -> ClipboardIngestOutcome {
+        if !self.enable_event_probe {
+            return ClipboardIngestOutcome::Empty;
+        }
+        if self.is_clipboard_privacy_paused().0 {
+            return ClipboardIngestOutcome::Paused;
+        }
+        match get_clipboard_text() {
+            Ok(text) => self.ingest_pc_clipboard_sample(&text),
+            Err(_) => ClipboardIngestOutcome::Empty,
+        }
+    }
+
+    pub fn handle_share_drop(
+        &self,
+        raw_input: &str,
+        open_if_url: bool,
+    ) -> Result<ShareDropOutcome, String> {
+        let (validated, is_url) = validate_share_drop_payload(raw_input)?;
+        if self.enable_event_probe {
+            set_clipboard_text(&validated)?;
+        }
+        let mut opened = false;
+        if is_url && open_if_url && self.enable_event_probe {
+            open_url_on_pc(&validated)?;
+            opened = true;
+        }
+        let item = if contains_sensitive_secret(&validated) {
+            None
+        } else {
+            Some(self.push_clipboard_ram_item(&validated, "share_drop", true))
+        };
+        Ok(ShareDropOutcome {
+            kind: if is_url {
+                "url".to_string()
+            } else {
+                "text".to_string()
+            },
+            content: validated,
+            opened_on_pc: opened,
+            item,
+        })
     }
 
     pub fn open_url_on_pc(&self, url: &str) -> Result<String, String> {

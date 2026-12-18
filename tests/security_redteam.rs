@@ -18,8 +18,13 @@ use axum::http::{header, Method, Request, StatusCode};
 use futures_util::future::poll_fn;
 use jisr::ai_brain::{scrub_text, AiError, AiOrchestrator, SafeCommand};
 use jisr::api::{build_router, AppState, TrayRuntimeFlags};
-use jisr::audio_relay::AudioRelayHub;
-use jisr::continuity::{CommandRunner, ContinuityManager, SoftExecutor};
+use jisr::audio_relay::{
+    decode_ima_adpcm, encode_ima_adpcm, resample_mono_i16, would_create_feedback_loop,
+    AudioRelayHub,
+};
+use jisr::continuity::{
+    ClipboardIngestOutcome, CommandRunner, ContinuityManager, SoftExecutor,
+};
 use jisr::deck::DeckManager;
 use jisr::files::{
     decode_percent_utf8, is_safe_entry_metadata, validate_safe_filename, DownloadError,
@@ -27,6 +32,7 @@ use jisr::files::{
 };
 use jisr::input::{InputController, RemoteExecutor};
 use jisr::mcp::{McpDispatchOutcome, McpRuntime};
+use jisr::mic_uplink::MicUplinkHub;
 use jisr::net_bridge::{is_blocked_ssrf_ip, NetBridgeManager};
 use jisr::security::{
     ct_eq_bytes, ct_eq_str, hash_token_salted, install_ring_default_provider, AuthError,
@@ -84,37 +90,61 @@ impl CommandRunner for MockCommandRunner {
 
 struct MockSoftExecutor {
     actions: Mutex<Vec<String>>,
+    fail_next: AtomicBool,
 }
 
 impl MockSoftExecutor {
     fn new() -> Arc<Self> {
         Arc::new(Self {
             actions: Mutex::new(Vec::new()),
+            fail_next: AtomicBool::new(false),
         })
+    }
+
+    fn actions(&self) -> Vec<String> {
+        self.actions.lock().unwrap().clone()
+    }
+
+    fn fail_next_once(&self) {
+        self.fail_next.store(true, Ordering::SeqCst);
     }
 }
 
 impl SoftExecutor for MockSoftExecutor {
-    fn execute(&self, action: &str) {
+    fn execute(&self, action: &str) -> Result<(), String> {
+        if self.fail_next.swap(false, Ordering::SeqCst) {
+            return Err("mock_win32_power_error".to_string());
+        }
         self.actions.lock().unwrap().push(action.to_string());
+        Ok(())
     }
 }
 
 struct MockRemoteExecutor {
     commands: Mutex<Vec<String>>,
+    typed: Mutex<Vec<String>>,
 }
 
 impl MockRemoteExecutor {
     fn new() -> Arc<Self> {
         Arc::new(Self {
             commands: Mutex::new(Vec::new()),
+            typed: Mutex::new(Vec::new()),
         })
+    }
+
+    fn typed(&self) -> Vec<String> {
+        self.typed.lock().unwrap().clone()
     }
 }
 
 impl RemoteExecutor for MockRemoteExecutor {
     fn execute(&self, command: &str) {
         self.commands.lock().unwrap().push(command.to_string());
+    }
+
+    fn type_text(&self, text: &str) {
+        self.typed.lock().unwrap().push(text.to_string());
     }
 }
 
@@ -140,6 +170,7 @@ struct TestHarness {
     input: Arc<InputController>,
     telemetry: Arc<TelemetryHub>,
     audio: Arc<AudioRelayHub>,
+    mic: Arc<MicUplinkHub>,
     files: Arc<FileCageManager>,
     net_bridge: Arc<NetBridgeManager>,
     ai_brain: Arc<AiOrchestrator>,
@@ -147,8 +178,8 @@ struct TestHarness {
     tray_flags: Arc<TrayRuntimeFlags>,
     shutdown_tx: watch::Sender<bool>,
     cmd_runner: Arc<MockCommandRunner>,
-    _soft_exec: Arc<MockSoftExecutor>,
-    _remote_exec: Arc<MockRemoteExecutor>,
+    soft_exec: Arc<MockSoftExecutor>,
+    remote_exec: Arc<MockRemoteExecutor>,
     hidden_paths: Mutex<Vec<PathBuf>>,
     junction_paths: Mutex<Vec<PathBuf>>,
 }
@@ -192,6 +223,7 @@ impl TestHarness {
             lan_port: AtomicU16::new(8766),
         });
         let audio = AudioRelayHub::new(Arc::clone(&security), Arc::clone(&tray_flags));
+        let mic = MicUplinkHub::new(Arc::clone(&security), audio.loop_guard(), false);
         let files = FileCageManager::new_in_dir(Arc::clone(&security), &temp_dir.join("cage"));
         let net_bridge = NetBridgeManager::new(Arc::clone(&security), Arc::clone(&tray_flags));
         let ai_brain = AiOrchestrator::new(
@@ -223,6 +255,7 @@ impl TestHarness {
             input,
             telemetry,
             audio,
+            mic,
             files,
             net_bridge,
             ai_brain,
@@ -230,8 +263,8 @@ impl TestHarness {
             tray_flags,
             shutdown_tx,
             cmd_runner,
-            _soft_exec: soft_exec,
-            _remote_exec: remote_exec,
+            soft_exec,
+            remote_exec,
             hidden_paths: Mutex::new(Vec::new()),
             junction_paths: Mutex::new(Vec::new()),
         }
@@ -245,6 +278,7 @@ impl TestHarness {
             input: Arc::clone(&self.input),
             telemetry: Arc::clone(&self.telemetry),
             audio: Arc::clone(&self.audio),
+            mic: Arc::clone(&self.mic),
             files: Arc::clone(&self.files),
             net_bridge: Arc::clone(&self.net_bridge),
             ai_brain: Arc::clone(&self.ai_brain),
@@ -318,6 +352,7 @@ impl TestHarness {
 
 impl Drop for TestHarness {
     fn drop(&mut self) {
+        self.mic.shutdown();
         self.audio.shutdown();
         let _ = self.shutdown_tx.send(true);
         if let Ok(paths) = self.junction_paths.lock() {
@@ -1608,4 +1643,539 @@ async fn pillar_10_panic_lock() {
         .as_str()
         .unwrap_or("")
         .contains("Panic Lock"));
+}
+
+// =============================================================================
+// Wave 4A Red-Team Tests: Power Nonce, Smart Clipboard, Share Drop, Voice-to-Cursor
+// =============================================================================
+
+#[tokio::test]
+async fn pillar_11_power_confirm_nonce_and_dry_run() {
+    let h = TestHarness::new();
+    let (dev_token, _) = h.pair_temp_device();
+    let srv = h.spawn_http_server().await;
+    let port = srv.addr.port();
+
+    // 1. Missing confirm_nonce on POST /api/v1/power/schedule -> 403 CONFIRM_NONCE_REQUIRED
+    let no_nonce_body = r#"{"action":"shutdown","mode":"duration","seconds":0,"force":false}"#;
+    let no_nonce_req = format!(
+        "POST /api/v1/power/schedule HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nOrigin: http://127.0.0.1:{port}\r\nX-Jisr-Client: 1\r\nCookie: jisr_session={dev_token}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{no_nonce_body}",
+        no_nonce_body.len()
+    );
+    let (code, _, body) = send_raw_http(srv.addr, no_nonce_req.as_bytes()).await;
+    assert_eq!(code, 403);
+    assert!(body.contains("CONFIRM_NONCE_REQUIRED"));
+    assert!(h.cmd_runner.calls().is_empty());
+
+    // 2. Request valid challenge nonce for shutdown, verify wrong action rejected
+    let chall_body = r#"{"action":"shutdown"}"#;
+    let chall_req = format!(
+        "POST /api/v1/power/challenge HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nOrigin: http://127.0.0.1:{port}\r\nX-Jisr-Client: 1\r\nCookie: jisr_session={dev_token}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{chall_body}",
+        chall_body.len()
+    );
+    let (code, _, body) = send_raw_http(srv.addr, chall_req.as_bytes()).await;
+    assert_eq!(code, 200);
+    let chall_json: Value = serde_json::from_str(&body).unwrap();
+    let nonce = chall_json["data"]["confirm_nonce"]
+        .as_str()
+        .expect("confirm_nonce")
+        .to_string();
+
+    // Mismatched action ("restart" with "shutdown" nonce) -> 403 INVALID_CONFIRM_NONCE
+    let mismatch_body = json!({
+        "action": "restart",
+        "mode": "duration",
+        "seconds": 0,
+        "confirm_nonce": nonce
+    })
+    .to_string();
+    let mismatch_req = format!(
+        "POST /api/v1/power/schedule HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nOrigin: http://127.0.0.1:{port}\r\nX-Jisr-Client: 1\r\nCookie: jisr_session={dev_token}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{mismatch_body}",
+        mismatch_body.len()
+    );
+    let (code, _, body) = send_raw_http(srv.addr, mismatch_req.as_bytes()).await;
+    assert_eq!(code, 403);
+    assert!(body.contains("INVALID_CONFIRM_NONCE"));
+    assert!(h.cmd_runner.calls().is_empty());
+
+    // 3. Valid shutdown execution via dry-run MockCommandRunner (zero real OS shutdown)
+    let ok_body = json!({
+        "action": "shutdown",
+        "mode": "duration",
+        "seconds": 0,
+        "force": true,
+        "confirm_nonce": nonce
+    })
+    .to_string();
+    let ok_req = format!(
+        "POST /api/v1/power/schedule HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nOrigin: http://127.0.0.1:{port}\r\nX-Jisr-Client: 1\r\nCookie: jisr_session={dev_token}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{ok_body}",
+        ok_body.len()
+    );
+    let (code, _, _) = send_raw_http(srv.addr, ok_req.as_bytes()).await;
+    assert_eq!(code, 200);
+    let calls = h.cmd_runner.calls();
+    assert_eq!(calls.len(), 1);
+    assert_eq!(calls[0].0, "shutdown");
+    assert_eq!(calls[0].1, vec!["/s", "/t", "0", "/f"]);
+
+    // Replay of consumed nonce -> 403 INVALID_CONFIRM_NONCE
+    let (replay_code, _, replay_body) = send_raw_http(srv.addr, ok_req.as_bytes()).await;
+    assert_eq!(replay_code, 403);
+    assert!(replay_body.contains("INVALID_CONFIRM_NONCE"));
+    assert_eq!(h.cmd_runner.calls().len(), 1);
+
+    // 4. Sleep via dry-run SoftExecutor: both success and structured error propagation (no silent failure)
+    let sleep_chall = r#"{"action":"sleep"}"#;
+    let sleep_chall_req = format!(
+        "POST /api/v1/power/challenge HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nOrigin: http://127.0.0.1:{port}\r\nX-Jisr-Client: 1\r\nCookie: jisr_session={dev_token}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{sleep_chall}",
+        sleep_chall.len()
+    );
+    let (_, _, sc_body) = send_raw_http(srv.addr, sleep_chall_req.as_bytes()).await;
+    let sleep_nonce_1 = serde_json::from_str::<Value>(&sc_body).unwrap()["data"]["confirm_nonce"]
+        .as_str()
+        .unwrap()
+        .to_string();
+
+    h.soft_exec.fail_next_once();
+    let sleep_exec_1 = json!({
+        "action": "sleep",
+        "mode": "duration",
+        "seconds": 0,
+        "confirm_nonce": sleep_nonce_1
+    })
+    .to_string();
+    let sleep_req_1 = format!(
+        "POST /api/v1/power/schedule HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nOrigin: http://127.0.0.1:{port}\r\nX-Jisr-Client: 1\r\nCookie: jisr_session={dev_token}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{sleep_exec_1}",
+        sleep_exec_1.len()
+    );
+    let (fail_code, _, fail_body) = send_raw_http(srv.addr, sleep_req_1.as_bytes()).await;
+    assert_eq!(fail_code, 400);
+    assert!(fail_body.contains("SCHEDULE_FAILED"));
+    assert!(fail_body.contains("mock_win32_power_error"));
+    assert!(h.soft_exec.actions().is_empty());
+
+    let (_, _, sc_body2) = send_raw_http(srv.addr, sleep_chall_req.as_bytes()).await;
+    let sleep_nonce_2 = serde_json::from_str::<Value>(&sc_body2).unwrap()["data"]["confirm_nonce"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    let sleep_exec_2 = json!({
+        "action": "sleep",
+        "mode": "duration",
+        "seconds": 0,
+        "confirm_nonce": sleep_nonce_2
+    })
+    .to_string();
+    let sleep_req_2 = format!(
+        "POST /api/v1/power/schedule HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nOrigin: http://127.0.0.1:{port}\r\nX-Jisr-Client: 1\r\nCookie: jisr_session={dev_token}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{sleep_exec_2}",
+        sleep_exec_2.len()
+    );
+    let (ok_sleep_code, _, _) = send_raw_http(srv.addr, sleep_req_2.as_bytes()).await;
+    assert_eq!(ok_sleep_code, 200);
+    assert_eq!(h.soft_exec.actions(), vec!["sleep".to_string()]);
+}
+
+#[tokio::test]
+async fn pillar_12_clipboard_scrubber_and_privacy_pause() {
+    let h = TestHarness::new();
+    let mut rx = h.continuity.subscribe_clipboard();
+
+    // 1. Secret scrubber blocks API keys, GitHub PATs, Google keys, Bearer tokens, JWTs, and password patterns
+    for secret_sample in [
+        "sk-live-9876543210abcdef",
+        "ghp_1234567890abcdefABCDEF",
+        "AIzaSyD-1234567890abcdefXYZ",
+        "Authorization: Bearer super_secret_token_999",
+        "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiIxMjM0NTY3ODkwIn0.dozjgNryP4J3jVmNHl0w5N_XgL0n3I9PlFUP0THsR8U",
+        "db_user=admin password=MyTopSecretPassword99",
+    ] {
+        let outcome = h.continuity.ingest_pc_clipboard_sample(secret_sample);
+        assert_eq!(
+            outcome,
+            ClipboardIngestOutcome::BlockedSecret,
+            "must block secret sample: {secret_sample}"
+        );
+    }
+    assert!(
+        h.continuity.clipboard_snapshot().items.is_empty(),
+        "blocked secrets must never enter RAM ring buffer"
+    );
+    assert_eq!(h.continuity.clipboard_snapshot().blocked_secrets_count, 6);
+    assert!(rx.try_recv().is_err(), "blocked secrets must never broadcast");
+
+    // 2. Normal text pushes cleanly and caps strictly at 20 RAM-only items (never written to disk)
+    for idx in 1..=25 {
+        let text = format!("ملاحظة عادية رقم {idx}");
+        assert!(matches!(
+            h.continuity.ingest_pc_clipboard_sample(&text),
+            ClipboardIngestOutcome::Pushed(_)
+        ));
+    }
+    let snap = h.continuity.clipboard_snapshot();
+    assert_eq!(snap.items.len(), 20);
+    assert_eq!(snap.items[0].text, "ملاحظة عادية رقم 25");
+    assert_eq!(snap.items[19].text, "ملاحظة عادية رقم 6");
+    assert!(rx.try_recv().is_ok());
+
+    // Verify zero clipboard leakage on disk inside temp_dir
+    for entry in fs::read_dir(&h.temp_dir).unwrap().flatten() {
+        if entry.path().is_file() {
+            let content = fs::read_to_string(entry.path()).unwrap_or_default();
+            assert!(
+                !content.contains("ملاحظة عادية رقم"),
+                "clipboard history leaked to disk file {}",
+                entry.path().display()
+            );
+        }
+    }
+
+    // 3. 5-Minute Privacy Pause halts broadcasts and ring buffer ingestion
+    let paused_snap = h.continuity.set_clipboard_privacy_pause(true, Some(300));
+    assert!(paused_snap.privacy_paused);
+    assert!(paused_snap.privacy_pause_remaining_secs >= 295);
+    while rx.try_recv().is_ok() {}
+
+    assert_eq!(
+        h.continuity.ingest_pc_clipboard_sample("نص أثناء إيقاف الخصوصية"),
+        ClipboardIngestOutcome::Paused
+    );
+    assert!(
+        rx.try_recv().is_err(),
+        "Privacy Pause must halt WebSocket broadcasts"
+    );
+    assert_eq!(
+        h.continuity.clipboard_snapshot().items[0].text,
+        "ملاحظة عادية رقم 25"
+    );
+}
+
+#[tokio::test]
+async fn pillar_13_share_drop_scheme_validation() {
+    let h = TestHarness::new();
+    let (dev_token, _) = h.pair_temp_device();
+    let srv = h.spawn_http_server().await;
+    let port = srv.addr.port();
+
+    // 1. Reject non-http(s) URI schemes (file://, javascript:, cmd://, data:, vbscript:, ftp://)
+    for bad_uri in [
+        "file:///C:/Windows/win.ini",
+        "file://localhost/c$/secret.txt",
+        "javascript:alert(document.cookie)",
+        "JAVASCRIPT:fetch('http://evil.com')",
+        "cmd://powershell -enc AAAA",
+        "vbscript:msgbox(1)",
+        "data:text/html,<script>alert(1)</script>",
+        "ftp://192.168.1.10/files",
+    ] {
+        let body_str = json!({ "content": bad_uri }).to_string();
+        let req = format!(
+            "POST /api/continuity/share-drop HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nOrigin: http://127.0.0.1:{port}\r\nX-Jisr-Client: 1\r\nCookie: jisr_session={dev_token}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body_str}",
+            body_str.len()
+        );
+        let (code, _, resp_body) = send_raw_http(srv.addr, req.as_bytes()).await;
+        assert_eq!(
+            code, 400,
+            "unsafe URI {bad_uri} must be rejected with 400, got {code}: {resp_body}"
+        );
+        assert!(resp_body.contains("UNSAFE_URI_SCHEME"));
+    }
+
+    // 2. Accept safe https:// URL and plain Arabic/English text
+    for (good_payload, expected_kind) in [
+        ("https://github.com/jisr-hub/jisr", "url"),
+        ("مرحبا من MacroDroid إلى الكمبيوتر", "text"),
+    ] {
+        let body_str = json!({ "content": good_payload }).to_string();
+        let req = format!(
+            "POST /api/continuity/share-drop HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nOrigin: http://127.0.0.1:{port}\r\nX-Jisr-Client: 1\r\nCookie: jisr_session={dev_token}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body_str}",
+            body_str.len()
+        );
+        let (code, _, resp_body) = send_raw_http(srv.addr, req.as_bytes()).await;
+        assert_eq!(code, 200, "valid share-drop failed: {resp_body}");
+        let parsed: Value = serde_json::from_str(&resp_body).unwrap();
+        assert_eq!(parsed["data"]["drop"]["kind"], expected_kind);
+    }
+}
+
+#[tokio::test]
+async fn pillar_14_voice_to_cursor_and_panic_lock_purge() {
+    let h = TestHarness::new();
+    let (dev_token, _) = h.pair_temp_device();
+    let srv = h.spawn_http_server().await;
+    let port = srv.addr.port();
+
+    // Seed RAM clipboard history
+    h.continuity.ingest_pc_clipboard_sample("عنصر ذاكرة 1");
+    h.continuity.ingest_pc_clipboard_sample("عنصر ذاكرة 2");
+    assert_eq!(h.continuity.clipboard_snapshot().items.len(), 2);
+
+    // 1. Voice-to-Cursor succeeds on normal user app (e.g. notepad.exe) in both ar-EG and en-US
+    h.input
+        .set_foreground_process_for_test(Some((4242, "notepad.exe".to_string())));
+    let v_ar = json!({ "text": "أهلاً من التابلت\r\nسطر واحد", "lang": "ar-EG" }).to_string();
+    let req_ar = format!(
+        "POST /api/v1/continuity/voice-to-cursor HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nOrigin: http://127.0.0.1:{port}\r\nX-Jisr-Client: 1\r\nCookie: jisr_session={dev_token}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{v_ar}",
+        v_ar.len()
+    );
+    let (code, _, _) = send_raw_http(srv.addr, req_ar.as_bytes()).await;
+    assert_eq!(code, 200);
+    let typed = h.remote_exec.typed();
+    assert_eq!(typed.len(), 1);
+    assert!(!typed[0].contains('\n') && !typed[0].contains('\r'));
+
+    // 2. Voice-to-Cursor blocked when foreground window is critical/shell process
+    for (bad_pid, bad_proc) in [
+        (4, "System"),
+        (888, "lsass.exe"),
+        (5120, "powershell.exe"),
+        (6110, "cmd.exe"),
+    ] {
+        h.input
+            .set_foreground_process_for_test(Some((bad_pid, bad_proc.to_string())));
+        let v_blk = json!({ "text": "whoami", "lang": "en-US" }).to_string();
+        let req_blk = format!(
+            "POST /api/v1/continuity/voice-to-cursor HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nOrigin: http://127.0.0.1:{port}\r\nX-Jisr-Client: 1\r\nCookie: jisr_session={dev_token}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{v_blk}",
+            v_blk.len()
+        );
+        let (blk_code, _, blk_body) = send_raw_http(srv.addr, req_blk.as_bytes()).await;
+        assert_eq!(blk_code, 403, "must block forbidden process {bad_proc}");
+        assert!(blk_body.contains("FORBIDDEN_TARGET_PROCESS"));
+    }
+    assert_eq!(h.remote_exec.typed().len(), 1);
+
+    // 3. Trigger Panic Lock via Local Console -> immediately clears RAM clipboard history & blocks Voice-to-Cursor + Share Drop
+    h.input
+        .set_foreground_process_for_test(Some((4242, "notepad.exe".to_string())));
+    let panic_req = format!(
+        "POST /api/v1/auth/panic-lock HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nOrigin: http://127.0.0.1:{port}\r\nX-Jisr-Client: 1\r\nX-Jisr-Console: {}\r\nContent-Length: 2\r\nContent-Type: application/json\r\nConnection: close\r\n\r\n{{}}",
+        h.security.local_console_token()
+    );
+    let (p_code, _, _) = send_raw_http(srv.addr, panic_req.as_bytes()).await;
+    assert_eq!(p_code, 200);
+    assert!(
+        h.continuity.clipboard_snapshot().items.is_empty(),
+        "Panic Lock must immediately wipe RAM clipboard ring buffer"
+    );
+
+    let (v_panic_code, _, v_panic_body) = send_raw_http(srv.addr, req_ar.as_bytes()).await;
+    assert_eq!(v_panic_code, 503);
+    assert!(v_panic_body.contains("PANIC_LOCKED"));
+
+    let sd_body = r#"{"content":"https://example.com/safe"}"#;
+    let sd_req = format!(
+        "POST /api/continuity/share-drop HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nOrigin: http://127.0.0.1:{port}\r\nX-Jisr-Client: 1\r\nCookie: jisr_session={dev_token}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{sd_body}",
+        sd_body.len()
+    );
+    let (sd_code, _, sd_resp) = send_raw_http(srv.addr, sd_req.as_bytes()).await;
+    assert_eq!(sd_code, 503);
+    assert!(sd_resp.contains("PANIC_LOCKED"));
+    assert_eq!(h.remote_exec.typed().len(), 1);
+}
+
+// =============================================================================
+// Wave 4B Red-Team Tests: IMA-ADPCM, Linear Resampler, Zero-Ghost-Mic & Loop Guard
+// =============================================================================
+
+#[tokio::test]
+async fn pillar_15_ima_adpcm_and_resampler_dsp() {
+    // 1. Empty inputs never panic
+    assert!(encode_ima_adpcm(&[], 2).is_empty());
+    assert_eq!(decode_ima_adpcm(&[]).unwrap().0.len(), 0);
+    assert!(resample_mono_i16(&[], 16_000, 48_000).is_empty());
+    assert!(resample_mono_i16(&[1234], 0, 48_000).is_empty());
+    assert!(resample_mono_i16(&[1234], 48_000, 0).is_empty());
+    assert_eq!(resample_mono_i16(&[4200], 16_000, 48_000), vec![4200, 4200, 4200]);
+
+    // 2. Pure-Rust IMA-ADPCM stereo 20ms @ 48kHz (960 frames = 3840 bytes) roundtrip & ~4:1 compression
+    let frames = 960usize;
+    let mut stereo_pcm = Vec::with_capacity(frames * 4);
+    let mut orig_samples = Vec::with_capacity(frames * 2);
+    for f in 0..frames {
+        let t = (f as f64) / 48_000.0;
+        let l = ((2.0 * std::f64::consts::PI * 440.0 * t).sin() * 14_000.0).round() as i16;
+        let r = ((2.0 * std::f64::consts::PI * 880.0 * t).sin() * 12_000.0).round() as i16;
+        orig_samples.push(l);
+        orig_samples.push(r);
+        stereo_pcm.extend_from_slice(&l.to_le_bytes());
+        stereo_pcm.extend_from_slice(&r.to_le_bytes());
+    }
+    let compressed = encode_ima_adpcm(&stereo_pcm, 2);
+    assert!(
+        compressed.len() <= 980,
+        "expected ~4:1 compression (<980 bytes for 3840 raw bytes), got {}",
+        compressed.len()
+    );
+    let (decoded_bytes, ch) = decode_ima_adpcm(&compressed).expect("decode stereo adpcm");
+    assert_eq!(ch, 2);
+    assert_eq!(decoded_bytes.len(), stereo_pcm.len());
+
+    let mut sum_abs_err: u64 = 0;
+    for (idx, pair) in decoded_bytes.chunks_exact(2).enumerate() {
+        let dec = i16::from_le_bytes([pair[0], pair[1]]);
+        sum_abs_err += (dec as i32 - orig_samples[idx] as i32).unsigned_abs() as u64;
+    }
+    let mean_err = (sum_abs_err as f64) / (orig_samples.len() as f64);
+    assert!(
+        mean_err < 350.0,
+        "stereo ADPCM mean quantization error too high: {mean_err}"
+    );
+
+    // 3. Mono IMA-ADPCM odd frame count roundtrip
+    let mut mono_pcm = Vec::new();
+    for f in 0..321usize {
+        let s = (((f as f64) * 0.08).sin() * 10_000.0).round() as i16;
+        mono_pcm.extend_from_slice(&s.to_le_bytes());
+    }
+    let mono_enc = encode_ima_adpcm(&mono_pcm, 1);
+    assert!(mono_enc.len() < mono_pcm.len() / 3);
+    let (mono_dec, mch) = decode_ima_adpcm(&mono_enc).expect("decode mono adpcm");
+    assert_eq!(mch, 1);
+    assert_eq!(mono_dec.len(), mono_pcm.len());
+
+    // 4. Linear resampler length & edge-case checks
+    let in_16k: Vec<i16> = (0..320).map(|i| (i * 50) as i16).collect();
+    let out_48k = resample_mono_i16(&in_16k, 16_000, 48_000);
+    assert_eq!(out_48k.len(), 960);
+    let out_back_16k = resample_mono_i16(&out_48k, 48_000, 16_000);
+    assert_eq!(out_back_16k.len(), 320);
+    let out_44_to_48 = resample_mono_i16(&in_16k, 44_100, 48_000);
+    assert_eq!(out_44_to_48.len(), 348);
+}
+
+#[tokio::test]
+async fn pillar_16_zero_ghost_mic_and_feedback_loop_guard() {
+    let h = TestHarness::new();
+    let (dev_token, dev_id) = h.pair_temp_device();
+    let srv = h.spawn_http_server().await;
+    let port = srv.addr.port();
+    let loopback = IpAddr::V4(Ipv4Addr::LOCALHOST);
+
+    // 1. Zero-Ghost-Mic: starts OFF on launch and rejects /ws/mic when disabled
+    assert!(!h.mic.is_enabled());
+    assert!(!h.mic.status().live);
+
+    let (t_off, _) = h.security.issue_ws_ticket(loopback, &dev_id);
+    let ws_off_req = format!(
+        "GET /ws/mic?ticket={t_off} HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nOrigin: http://127.0.0.1:{port}\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\nSec-WebSocket-Version: 13\r\nConnection: close\r\n\r\n"
+    );
+    let (code, _, body) = send_raw_http(srv.addr, ws_off_req.as_bytes()).await;
+    assert_eq!(code, 409);
+    assert!(body.contains("MIC_DISABLED"));
+
+    // Unauthenticated /ws/mic rejected (401)
+    let ws_unauth = format!(
+        "GET /ws/mic HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nOrigin: http://127.0.0.1:{port}\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\nSec-WebSocket-Version: 13\r\nConnection: close\r\n\r\n"
+    );
+    let (unauth_code, _, _) = send_raw_http(srv.addr, ws_unauth.as_bytes()).await;
+    assert_eq!(unauth_code, 401);
+
+    // 2. Audio Feedback Loop Guard unit + HTTP checks
+    assert!(would_create_feedback_loop(
+        Some("CABLE Input (VB-Audio Virtual Cable)"),
+        Some("CABLE Input (VB-Audio Virtual Cable)")
+    )
+    .is_some());
+    assert!(would_create_feedback_loop(
+        Some("CABLE Output (VB-Audio Virtual Cable)"),
+        Some("CABLE Input (VB-Audio Virtual Cable)")
+    )
+    .is_some());
+    assert!(would_create_feedback_loop(
+        Some("Speakers (Realtek High Definition Audio)"),
+        Some("CABLE Input (VB-Audio Virtual Cable)")
+    )
+    .is_none());
+
+    // Enable Mic Uplink on VB-Cable -> 200 OK
+    let mic_enable_body = json!({
+        "enabled": true,
+        "mode": "live",
+        "sample_rate": 48000,
+        "target_device": "CABLE Input (VB-Audio Virtual Cable)"
+    })
+    .to_string();
+    let mic_enable_req = format!(
+        "POST /api/v1/mic/status HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nOrigin: http://127.0.0.1:{port}\r\nX-Jisr-Client: 1\r\nCookie: jisr_session={dev_token}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{mic_enable_body}",
+        mic_enable_body.len()
+    );
+    let (m_code, _, _) = send_raw_http(srv.addr, mic_enable_req.as_bytes()).await;
+    assert_eq!(m_code, 200);
+    assert!(h.mic.is_enabled());
+
+    // Attempt to enable Audio Hub loopback on same VB-Cable simultaneously -> 409 FEEDBACK_LOOP_BLOCKED
+    let loop_body = json!({
+        "enabled": true,
+        "device_name": "CABLE Input (VB-Audio Virtual Cable)"
+    })
+    .to_string();
+    let loop_req = format!(
+        "POST /api/v1/audio/status HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nOrigin: http://127.0.0.1:{port}\r\nX-Jisr-Client: 1\r\nCookie: jisr_session={dev_token}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{loop_body}",
+        loop_body.len()
+    );
+    let (l_code, _, l_body) = send_raw_http(srv.addr, loop_req.as_bytes()).await;
+    assert_eq!(l_code, 409);
+    assert!(l_body.contains("FEEDBACK_LOOP_BLOCKED"));
+
+    // Separate devices (Realtek Speakers vs VB-Cable) -> 200 OK
+    let safe_audio_body = json!({
+        "enabled": true,
+        "codec": "adpcm",
+        "latency_preset": "low",
+        "speaker_mode": "dim_1_percent",
+        "device_name": "Speakers (Realtek High Definition Audio)"
+    })
+    .to_string();
+    let safe_audio_req = format!(
+        "POST /api/v1/audio/status HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nOrigin: http://127.0.0.1:{port}\r\nX-Jisr-Client: 1\r\nCookie: jisr_session={dev_token}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{safe_audio_body}",
+        safe_audio_body.len()
+    );
+    let (sa_code, _, sa_body) = send_raw_http(srv.addr, safe_audio_req.as_bytes()).await;
+    assert_eq!(sa_code, 200, "safe audio pair failed: {sa_body}");
+
+    // 3. Connect authenticated /ws/mic, ingest binary audio frame, verify zero disk writes, then Panic Lock halts immediately
+    let (t_live, _) = h.security.issue_ws_ticket(loopback, &dev_id);
+    let mut mic_ws = TcpStream::connect(srv.addr).await.expect("connect /ws/mic");
+    let ws_live_req = format!(
+        "GET /ws/mic?ticket={t_live} HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nOrigin: http://127.0.0.1:{port}\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\nSec-WebSocket-Version: 13\r\n\r\n"
+    );
+    mic_ws.write_all(ws_live_req.as_bytes()).await.unwrap();
+    let mut ws_buf = [0u8; 1024];
+    let n = tokio::time::timeout(Duration::from_secs(2), mic_ws.read(&mut ws_buf))
+        .await
+        .expect("mic ws 101")
+        .unwrap();
+    assert!(String::from_utf8_lossy(&ws_buf[..n]).starts_with("HTTP/1.1 101"));
+
+    // Ingest valid JM frame (16kHz mono PCM) directly into RAM ring
+    let mut jm_frame = vec![0x4A, 0x4D, (16000u16 & 0xff) as u8, (16000u16 >> 8) as u8];
+    for i in 0..320i16 {
+        jm_frame.extend_from_slice(&(i * 40).to_le_bytes());
+    }
+    let vu = h.mic.ingest_binary_frame(&jm_frame).expect("ingest mic frame");
+    assert!(vu > 0);
+    assert!(h.mic.status().frames_received >= 1);
+
+    // Zero audio files created on disk
+    for entry in fs::read_dir(&h.temp_dir).unwrap().flatten() {
+        let name = entry.file_name().to_string_lossy().to_ascii_lowercase();
+        assert!(
+            !name.ends_with(".wav") && !name.ends_with(".pcm") && !name.ends_with(".raw"),
+            "Zero-Ghost-Mic violated: audio file on disk {name}"
+        );
+    }
+
+    // Trigger Panic Lock -> mic halts immediately and refuses re-enable
+    let panic_req = format!(
+        "POST /api/v1/auth/panic-lock HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nOrigin: http://127.0.0.1:{port}\r\nX-Jisr-Client: 1\r\nX-Jisr-Console: {}\r\nContent-Length: 2\r\nContent-Type: application/json\r\nConnection: close\r\n\r\n{{}}",
+        h.security.local_console_token()
+    );
+    let (p_code, _, _) = send_raw_http(srv.addr, panic_req.as_bytes()).await;
+    assert_eq!(p_code, 200);
+    assert!(!h.mic.is_enabled());
+    assert!(!h.mic.status().live);
+    assert!(h.mic.set_enabled(true, "redteam").is_err());
+
+    let (post_panic_code, _, post_panic_body) = send_raw_http(srv.addr, mic_enable_req.as_bytes()).await;
+    assert_eq!(post_panic_code, 503);
+    assert!(post_panic_body.contains("PANIC_LOCKED"));
 }

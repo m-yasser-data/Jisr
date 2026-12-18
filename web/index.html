@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
-  <meta name="theme-color" content="#06090A" />
+  <meta name="theme-color" content="#0B0E14" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
   <meta name="mobile-web-app-capable" content="yes" />
@@ -80,6 +80,25 @@
       <div class="cta-row">
         <button id="panicUnlockBtn" type="button" class="btn btn-primary hidden">فك القفل الطارئ</button>
         <button id="panicRetryBtn" type="button" class="btn btn-secondary">تحديث الحالة</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Power Action Confirm Nonce Modal -->
+  <div id="powerConfirmOverlay" class="overlay hidden" role="dialog" aria-modal="true" aria-labelledby="powerConfirmTitle">
+    <div class="overlay-card">
+      <div class="card-header" style="margin-block-end: 4px;">
+        <span class="badge badge-accent mono">POWER CONFIRM NONCE</span>
+        <span id="powerConfirmCountdown" class="status-pill mono">30s</span>
+      </div>
+      <h2 id="powerConfirmTitle" class="overlay-title">تأكيد تنفيذ أمر الطاقة</h2>
+      <p id="powerConfirmSummary" class="card-sub">راجع الإجراء قبل التنفيذ الفعلي على نظام Windows.</p>
+      <div class="cmd-preview-bar" style="margin-block-end: 4px;">
+        <code id="powerConfirmCmd" class="cmd-preview-code mono ltr">--</code>
+      </div>
+      <div class="cta-row">
+        <button id="powerConfirmExecuteBtn" type="button" class="btn btn-primary">تأكيد وتنفيذ الآن</button>
+        <button id="powerConfirmCancelBtn" type="button" class="btn btn-secondary">إلغاء</button>
       </div>
     </div>
   </div>
@@ -173,6 +192,7 @@
         </div>
 
         <div class="header-tools">
+          <span id="hdrMicLivePill" class="status-pill is-live-mic hidden"><i class="live-dot" aria-hidden="true"></i><span>MIC LIVE</span></span>
           <span id="clientRolePill" class="status-pill hidden">وضع التابلت</span>
           <span class="status-pill">المعالج <strong id="hdrCpu" class="mono">--%</strong></span>
           <span class="status-pill">الذاكرة <strong id="hdrRam" class="mono">--%</strong></span>
@@ -421,11 +441,15 @@
                   <button id="copyCmdBtn" type="button" class="btn btn-secondary btn-compact">انسخ الأمر</button>
                 </div>
 
-                <!-- Single Primary CTA in this view -->
+                <!-- Power Execution & Schedule CTAs -->
                 <div class="cta-row">
-                  <button id="scheduleBtn" type="button" class="btn btn-primary">
+                  <button id="executeNowBtn" type="button" class="btn btn-primary">
+                    <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2v10"/><path d="M18.4 6.6a9 9 0 1 1-12.77.04"/></svg>
+                    <span id="executeNowBtnText">نفّذ الآن فوراً</span>
+                  </button>
+                  <button id="scheduleBtn" type="button" class="btn btn-selected">
                     <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>
-                    <span id="scheduleBtnText">تفعيل المؤقت الآن</span>
+                    <span id="scheduleBtnText">تفعيل المؤقت</span>
                   </button>
                   <button id="abortBtn" type="button" class="btn btn-danger-outline hidden">الغي المؤقت الحالي</button>
                 </div>
@@ -477,8 +501,8 @@
                     <span>التشغيل <strong id="overviewUptimeVal" class="mono">--:--:--</strong></span>
                   </div>
                   <svg class="spark-svg" viewBox="0 0 360 84" preserveAspectRatio="none" aria-label="رسم بياني سريع للمعالج والذاكرة">
-                    <path id="overviewRamLine" fill="none" stroke="#41C39F" stroke-width="2" stroke-dasharray="4 3" d="" />
-                    <path id="overviewCpuLine" fill="none" stroke="#FFDA44" stroke-width="2.4" d="" />
+                    <path id="overviewRamLine" class="spark-line-ram" fill="none" stroke-width="2" stroke-dasharray="4 3" d="" />
+                    <path id="overviewCpuLine" class="spark-line-cpu" fill="none" stroke-width="2.4" d="" />
                   </svg>
                 </div>
               </div>
@@ -552,6 +576,34 @@
                   <button type="button" class="chip-btn" data-hotkey="left">شمال</button>
                 </div>
               </div>
+
+              <!-- Wave 4A: Voice-to-Cursor (ar-EG / en-US) -->
+              <div class="card">
+                <div class="card-header">
+                  <div>
+                    <h2 class="card-title">الإملاء الصوتي المباشر للمؤشر (Voice-to-Cursor)</h2>
+                    <p class="card-sub">اتكلم من التابلت وهيتكتب النص فوراً مكان مؤشر الماوس على الكمبيوتر</p>
+                  </div>
+                  <div class="segmented-control" role="tablist" aria-label="لغة الإملاء الصوتي">
+                    <button id="voiceLangArBtn" type="button" class="seg-btn active" data-voice-lang="ar-EG">العربية (ar-EG)</button>
+                    <button id="voiceLangEnBtn" type="button" class="seg-btn" data-voice-lang="en-US">English (en-US)</button>
+                  </div>
+                </div>
+                <form id="voiceCursorForm" class="inline-form">
+                  <button id="voiceCursorMicBtn" type="button" class="btn btn-selected">
+                    <svg class="icon icon-sm" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 1a3 3 0 0 0-3 3v8a3 3 0 0 0 6 0V4a3 3 0 0 0-3-3z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><line x1="12" y1="19" x2="12" y2="23"/><line x1="8" y1="23" x2="16" y2="23"/></svg>
+                    <span id="voiceCursorMicText">ابدأ الإملاء</span>
+                  </button>
+                  <div class="input-group">
+                    <input id="voiceCursorInput" type="text" maxlength="400" class="input-field" placeholder="النص الملتقط يظهر هنا (أو اكتب لإرساله للمؤشر مباشرة)..." />
+                  </div>
+                  <button id="voiceCursorSendBtn" type="submit" class="btn btn-secondary">اكتب عند المؤشر</button>
+                </form>
+                <div class="sidebar-status-row" style="margin-block-start: 10px;">
+                  <span class="card-sub">محمي ضد النوافذ الحساسة وطرفيات الأوامر والقفل الطارئ</span>
+                  <span id="voiceCursorBadge" class="badge mono">READY // ar-EG</span>
+                </div>
+              </div>
             </div>
 
             <div class="stack-col">
@@ -602,12 +654,12 @@
                 </div>
               </div>
 
-              <!-- Wave 2: Dual-Engine AudioRelay Card -->
+              <!-- Wave 2 & 4B: Jisr Audio Hub (PC -> Tablet) -->
               <div id="audioRelayCard" class="card">
                 <div class="card-header">
                   <div>
-                    <h2 class="card-title">بث صوت الكمبيوتر المباشر (AudioRelay)</h2>
-                    <p class="card-sub">اسمع صوت الكمبيوتر على الموبايل أو التابلت لحظياً</p>
+                    <h2 class="card-title">بث صوت الكمبيوتر (Audio Hub)</h2>
+                    <p class="card-sub">صوت الكمبيوتر لحظياً على التابلت مع ضغط IMA-ADPCM 4:1 وتقليل التقطيع</p>
                   </div>
                   <div class="cta-row">
                     <span id="audioEngineBadge" class="badge mono">READY</span>
@@ -622,6 +674,45 @@
                   </div>
                 </div>
 
+                <div class="audio-option-row">
+                  <label class="field-label">
+                    <span>مصدر التقاط الصوت (Windows Output)</span>
+                    <div class="inline-form">
+                      <select id="audioDeviceSelect" class="select-input">
+                        <option value="">الافتراضي للنظام (System Default)</option>
+                      </select>
+                      <button id="audioDevicesRefreshBtn" type="button" class="btn btn-secondary btn-compact">تحديث</button>
+                    </div>
+                  </label>
+                </div>
+
+                <div class="dual-grid" style="margin-block-start: 12px;">
+                  <div class="audio-option-row" style="margin-block-start: 0;">
+                    <span class="card-sub">ترميز البث</span>
+                    <div class="segmented-control" role="tablist" aria-label="ترميز البث">
+                      <button type="button" class="seg-btn active" data-audio-codec="pcm">PCM (USB)</button>
+                      <button type="button" class="seg-btn" data-audio-codec="adpcm">ADPCM 4:1 (Wi-Fi)</button>
+                    </div>
+                  </div>
+                  <div class="audio-option-row" style="margin-block-start: 0;">
+                    <span class="card-sub">حساسية التأخير</span>
+                    <div class="segmented-control" role="tablist" aria-label="حساسية التأخير">
+                      <button type="button" class="seg-btn" data-audio-preset="low">Low</button>
+                      <button type="button" class="seg-btn active" data-audio-preset="balanced">Balanced</button>
+                      <button type="button" class="seg-btn" data-audio-preset="stable">Stable</button>
+                    </div>
+                  </div>
+                </div>
+
+                <div class="audio-option-row">
+                  <span class="card-sub">سماعة الكمبيوتر أثناء البث (تعود تلقائياً عند الإيقاف)</span>
+                  <div class="segmented-control" role="tablist" aria-label="وضع سماعة الكمبيوتر">
+                    <button type="button" class="seg-btn active" data-speaker-mode="keep">احتفاظ بالصوت</button>
+                    <button type="button" class="seg-btn" data-speaker-mode="dim_1_percent">خفض لـ 1%</button>
+                    <button type="button" class="seg-btn" data-speaker-mode="mute">كتم كامل</button>
+                  </div>
+                </div>
+
                 <div class="audio-controls-grid">
                   <button id="audioRelayToggleBtn" type="button" class="btn btn-selected">
                     <svg class="icon icon-sm" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 18v-6a9 9 0 0 1 18 0v6"/><path d="M21 19a2 2 0 0 1-2 2h-1a2 2 0 0 1-2-2v-3a2 2 0 0 1 2-2h3zM3 19a2 2 0 0 0 2 2h1a2 2 0 0 0 2-2v-3a2 2 0 0 0-2-2H3z"/></svg>
@@ -631,8 +722,33 @@
                   <label class="toggle-row">
                     <input id="audioAutoDimToggle" class="toggle-input" type="checkbox" />
                     <span class="toggle-track"></span>
-                    <span>تخفيض صوت سماعة الكمبيوتر لـ 1% تلقائياً</span>
+                    <span>تخفيض تلقائي 1%</span>
                   </label>
+                </div>
+
+                <div class="audio-hud-grid">
+                  <div class="audio-hud-stat">
+                    <span>معدل النقل</span>
+                    <strong id="audioBitrateVal" class="mono">0.0 KB/s</strong>
+                  </div>
+                  <div class="audio-hud-stat">
+                    <span>التخزين المؤقت</span>
+                    <strong id="audioWorkletBufVal" class="mono">-- ms</strong>
+                  </div>
+                  <div class="audio-hud-stat">
+                    <span>إطارات متجاوزة</span>
+                    <strong id="audioDroppedVal" class="mono">0</strong>
+                  </div>
+                </div>
+
+                <div class="vu-meter-wrap">
+                  <div class="sidebar-status-row">
+                    <span>مستوى الإشارة (VU)</span>
+                    <strong id="audioVuPct" class="mono">0%</strong>
+                  </div>
+                  <div class="vu-meter-track">
+                    <div id="audioVuFill" class="vu-meter-fill"></div>
+                  </div>
                 </div>
 
                 <div class="audio-gain-row">
@@ -644,6 +760,94 @@
                     <input id="audioGainRange" type="range" min="100" max="150" step="5" value="100" aria-label="تقوية مستوى الصوت" />
                   </label>
                 </div>
+              </div>
+
+              <!-- Wave 4B: Tablet Mic Uplink (Zero-Ghost-Mic Virtual Mic) -->
+              <div id="micUplinkCard" class="card">
+                <div class="card-header">
+                  <div>
+                    <h2 class="card-title">مايك التابلت الافتراضي (Mic Uplink)</h2>
+                    <p class="card-sub">حوّل مايك التابلت لمايك للكمبيوتر عبر VB-Cable — يبدأ مقفول دائماً</p>
+                  </div>
+                  <span id="micLiveBadge" class="badge mono">OFF</span>
+                </div>
+
+                <div id="micVirtualNotice" class="banner hidden" role="status">
+                  <div>
+                    <h3 class="banner-title">لم يتم اكتشاف كابل صوت افتراضي (VB-Cable)</h3>
+                    <p class="banner-text">لاستخدام التابلت كمايك في Discord/Zoom، ثبّت برنامج <strong>VB-Audio Virtual Cable</strong> المجاني ثم اختر <code class="mono ltr">CABLE Input</code> هنا و <code class="mono ltr">CABLE Output</code> في إعدادات الصوت.</p>
+                  </div>
+                </div>
+
+                <div id="micInsecureNotice" class="banner is-danger hidden" role="alert">
+                  <div>
+                    <h3 class="banner-title">الميكروفون يتطلب اتصالاً آمناً (Secure Context)</h3>
+                    <p class="banner-text">افتح جِسر عبر USB (<code class="mono ltr">http://127.0.0.1:8765</code>) أو فعّل <span class="mono">HTTPS/TLS</span> لتمكين وصول المتصفح للمايك.</p>
+                  </div>
+                </div>
+
+                <div id="micLoopGuardNotice" class="banner is-danger hidden" role="alert">
+                  <div>
+                    <h3 class="banner-title">حماية حلقة الصدى (Feedback Loop Guard)</h3>
+                    <p id="micLoopGuardText" class="banner-text"></p>
+                  </div>
+                </div>
+
+                <div class="dual-grid">
+                  <label class="field-label">
+                    <span>جهاز الإخراج على الكمبيوتر</span>
+                    <select id="micDeviceSelect" class="select-input">
+                      <option value="">تلقائي (VB-Cable / الافتراضي)</option>
+                    </select>
+                  </label>
+                  <label class="field-label">
+                    <span>معدل العينة (Sample Rate)</span>
+                    <select id="micRateSelect" class="select-input mono ltr">
+                      <option value="16000">16000 Hz (أقل استهلاك)</option>
+                      <option value="24000">24000 Hz (متوازن)</option>
+                      <option value="48000" selected>48000 Hz (نقاء عالي)</option>
+                    </select>
+                  </label>
+                </div>
+
+                <div class="dual-grid" style="margin-block-start: 12px;">
+                  <div class="audio-gain-row" style="margin-block-start: 0;">
+                    <label class="field-label" style="width: 100%;">
+                      <div class="sidebar-status-row">
+                        <span>تضخيم المايك (Gain)</span>
+                        <strong id="micGainVal" class="mono">1.0x</strong>
+                      </div>
+                      <input id="micGainRange" type="range" min="0.5" max="3.0" step="0.1" value="1.0" aria-label="تضخيم صوت المايك" />
+                    </label>
+                  </div>
+                  <div class="audio-gain-row" style="margin-block-start: 0;">
+                    <label class="field-label" style="width: 100%;">
+                      <div class="sidebar-status-row">
+                        <span>عازل الضوضاء (Noise Gate)</span>
+                        <strong id="micGateVal" class="mono">1.5%</strong>
+                      </div>
+                      <input id="micGateRange" type="range" min="0" max="25" step="0.5" value="1.5" aria-label="عتبة عازل الضوضاء" />
+                    </label>
+                  </div>
+                </div>
+
+                <div class="vu-meter-wrap">
+                  <div class="sidebar-status-row">
+                    <span>مستوى إدخال المايك (Zero-Ghost-Mic VU)</span>
+                    <strong id="micVuPct" class="mono">0%</strong>
+                  </div>
+                  <div class="vu-meter-track">
+                    <div id="micVuFill" class="vu-meter-fill is-mic"></div>
+                  </div>
+                </div>
+
+                <div class="mic-controls-row">
+                  <button id="micPttBtn" type="button" class="btn btn-primary btn-ptt">اضغط مطولاً للتحدث (PTT)</button>
+                  <button id="micLiveToggleBtn" type="button" class="btn btn-selected">تشغيل البث المباشر (Live)</button>
+                  <button id="micMuteBtn" type="button" class="btn btn-secondary">كتم فوري (Mute)</button>
+                  <button id="micSelfTestBtn" type="button" class="btn btn-secondary">فحص ذاتي للمايك</button>
+                </div>
+                <p id="micSelfTestResult" class="card-sub" style="margin-block-start: 10px;">الحالة: المايك مقفول ولا يسجل أي صوت (Zero-Ghost-Mic).</p>
               </div>
             </div>
           </div>
@@ -685,31 +889,53 @@
               <div class="card">
                 <div class="card-header">
                   <div>
-                    <h2 class="card-title">الحافظة المشتركة</h2>
-                    <p class="card-sub">انقل الكلام بين الموبايل والكمبيوتر في ثانية</p>
+                    <h2 class="card-title">الحافظة الذكية المشتركة (RAM-Only Sync)</h2>
+                    <p class="card-sub">مزامنة تلقائية من الكمبيوتر مع فلترة المفاتيح السرية وذاكرة مؤقتة (20 عنصر في الـ RAM فقط)</p>
                   </div>
+                  <span id="clipWsBadge" class="badge badge-accent mono">RAM RING</span>
                 </div>
+
+                <div class="options-split" style="margin-block-start: 0;">
+                  <label class="toggle-row">
+                    <input id="clipPrivacyToggle" class="toggle-input" type="checkbox" />
+                    <span class="toggle-track"></span>
+                    <span id="clipPrivacyLabel">إيقاف الخصوصية المؤقت (5 دقائق)</span>
+                  </label>
+                  <button id="oneTapPushClipBtn" type="button" class="btn btn-primary btn-compact">
+                    <svg class="icon icon-sm" viewBox="0 0 24 24" aria-hidden="true"><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"/><rect x="8" y="2" width="8" height="4" rx="1"/></svg>
+                    <span>ابعت حافظة التابلت بضغطة</span>
+                  </button>
+                </div>
+
                 <textarea id="clipboardText" class="textarea-input" placeholder="اكتب أو الصق أي نص هنا عشان تبعته لحافظة الكمبيوتر..."></textarea>
                 <div class="cta-row" style="margin-block-start: 12px;">
                   <button id="pullClipboardBtn" type="button" class="btn btn-secondary">اسحب من الكمبيوتر</button>
-                  <button id="pushClipboardBtn" type="button" class="btn btn-selected">انسخ للكمبيوتر</button>
+                  <button id="pushClipboardBtn" type="button" class="btn btn-selected">انسخ النص للكمبيوتر</button>
                 </div>
+
+                <div class="card-header" style="margin-block-start: 18px; margin-block-end: 6px;">
+                  <h3 class="card-title">سجل الحافظة في الـ RAM (<span id="clipHistoryCount" class="mono">0</span>/20)</h3>
+                  <button id="clearClipHistoryBtn" type="button" class="btn btn-danger-outline btn-compact">مسح السجل</button>
+                </div>
+                <div id="clipHistoryList" class="clip-history-list"></div>
               </div>
 
+              <!-- Wave 4A: Share Drop (MacroDroid + Safe HTTP/HTTPS & Text) -->
               <div class="card">
                 <div class="card-header">
                   <div>
-                    <h2 class="card-title">افتح رابط على الكمبيوتر</h2>
-                    <p class="card-sub">بيفتح روابط <span class="mono">http/https</span> الآمنة على متصفح الكمبيوتر فوراً</p>
+                    <h2 class="card-title">إسقاط سريع وفتح الروابط (Share Drop)</h2>
+                    <p class="card-sub">يدعم النصوص وروابط <span class="mono">http/https</span> الآمنة ويرفض المخططات الخطرة (<span class="mono">file://, javascript:</span>)</p>
                   </div>
                 </div>
                 <form id="openUrlForm" class="inline-form">
                   <div class="input-group">
                     <svg class="icon icon-sm input-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/></svg>
-                    <input id="openUrlInput" type="url" class="input-field ltr" placeholder="https://www.youtube.com/..." required />
+                    <input id="openUrlInput" type="text" class="input-field ltr" placeholder="https://... أو نص سريع لإرساله عبر Share Drop" required />
                   </div>
-                  <button id="openUrlBtn" type="submit" class="btn btn-selected">افتح الرابط</button>
+                  <button id="openUrlBtn" type="submit" class="btn btn-selected">إرسال / فتح على PC</button>
                 </form>
+                <p class="card-sub" style="margin-block-start: 8px;">نقطة ربط MacroDroid المباشرة: <code class="mono ltr">POST /api/continuity/share-drop</code></p>
               </div>
             </div>
 
@@ -846,8 +1072,8 @@
                     <span><i class="legend-dot dot-ram"></i>الذاكرة</span>
                   </div>
                   <svg class="spark-svg" viewBox="0 0 360 92" preserveAspectRatio="none" aria-label="رسم بياني مفصل للأداء">
-                    <path id="monRamLine" fill="none" stroke="#41C39F" stroke-width="2" stroke-dasharray="4 3" d="" />
-                    <path id="monCpuLine" fill="none" stroke="#FFDA44" stroke-width="2.4" d="" />
+                    <path id="monRamLine" class="spark-line-ram" fill="none" stroke-width="2" stroke-dasharray="4 3" d="" />
+                    <path id="monCpuLine" class="spark-line-cpu" fill="none" stroke-width="2.4" d="" />
                   </svg>
                 </div>
               </div>

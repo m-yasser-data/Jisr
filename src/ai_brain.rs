@@ -38,6 +38,7 @@ struct ScrubRegexes {
     jwt: Regex,
     bearer: Regex,
     api_key: Regex,
+    password_kv: Regex,
     email: Regex,
     win_path: Regex,
     unc_path: Regex,
@@ -56,9 +57,13 @@ fn scrub_regexes() -> &'static ScrubRegexes {
         bearer: Regex::new(r"(?-u:\b)[Bb][Ee][Aa][Rr][Ee][Rr][ \t\r\n]+[A-Za-z0-9._~+/=-]{6,}")
             .expect("valid bearer regex"),
         api_key: Regex::new(
-            r"(?-u:\b)(?:sk-[A-Za-z0-9_-]{6,}|gsk_[A-Za-z0-9_-]{6,}|or-[A-Za-z0-9_-]{6,}|ghp_[A-Za-z0-9]{6,}|AIza[0-9A-Za-z_-]{10,}|xoxb-[0-9A-Za-z-]{8,})(?-u:\b)",
+            r"(?-u:\b)(?:sk-[A-Za-z0-9_-]{6,}|gsk_[A-Za-z0-9_-]{6,}|or-[A-Za-z0-9_-]{6,}|ghp_[A-Za-z0-9]{6,}|gho_[A-Za-z0-9]{6,}|github_pat_[A-Za-z0-9_]{8,}|AIza[0-9A-Za-z_-]{10,}|xoxb-[0-9A-Za-z-]{8,}|glpat-[0-9A-Za-z_-]{8,})(?-u:\b)",
         )
         .expect("valid api key regex"),
+        password_kv: Regex::new(
+            r#"(?-u:\b)(?i-u:password|passwd|pwd|secret|api[_-]?key|access[_-]?token)[ \t]*([:=])[ \t]*([^ \t\r\n,;'"`]{3,})"#,
+        )
+        .expect("valid password kv regex"),
         email: Regex::new(r"(?-u:\b)[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}(?-u:\b)")
             .expect("valid email regex"),
         win_path: Regex::new(r#"(^|[ \t\r\n"'(=])([A-Za-z]:[\\/][^ \t\r\n"'<>|*?]*)"#)
@@ -75,13 +80,23 @@ fn scrub_regexes() -> &'static ScrubRegexes {
     })
 }
 
-/// Scrubs PII, local paths, emails, JWTs, Bearer tokens, API keys, and sensitive numeric sequences.
+/// Returns true if `input` matches high-risk secret patterns (JWTs, Bearer tokens, API keys, password assignments).
+pub fn contains_sensitive_secret(input: &str) -> bool {
+    let rx = scrub_regexes();
+    rx.jwt.is_match(input)
+        || rx.bearer.is_match(input)
+        || rx.api_key.is_match(input)
+        || rx.password_kv.is_match(input)
+}
+
+/// Scrubs PII, local paths, emails, JWTs, Bearer tokens, API keys, passwords, and sensitive numeric sequences.
 pub fn scrub_text(input: &str) -> String {
     let rx = scrub_regexes();
     let s1 = rx.jwt.replace_all(input, "[JWT]");
     let s2 = rx.bearer.replace_all(&s1, "Bearer [TOKEN]");
     let s3 = rx.api_key.replace_all(&s2, "[API_KEY]");
-    let s4 = rx.email.replace_all(&s3, "[EMAIL]");
+    let s3p = rx.password_kv.replace_all(&s3, "${1}${2}[REDACTED]");
+    let s4 = rx.email.replace_all(&s3p, "[EMAIL]");
     let s5 = rx.win_path.replace_all(&s4, "${1}[PATH]");
     let s6 = rx.unc_path.replace_all(&s5, "${1}[PATH]");
     let s7 = rx.unix_path.replace_all(&s6, "${1}[PATH]");

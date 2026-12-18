@@ -1,0 +1,114 @@
+{
+  "pages": [
+    {
+      "id": "smart-routines",
+      "title": "روتين ذكي",
+      "buttons": [
+        {
+          "id": "btn_cinema_sleep",
+          "label": "نوم سينمائي",
+          "icon": "moon",
+          "tint": "yellow",
+          "kind": "macro",
+          "action": "cinema_sleep",
+          "payload": {
+            "subtitle": "خفض الصوت + إطفاء الشاشة + إغلاق 30د"
+          }
+        },
+        {
+          "id": "btn_night_render",
+          "label": "رندر ليلي",
+          "icon": "cpu",
+          "tint": "blue",
+          "kind": "macro",
+          "action": "night_render",
+          "payload": {
+            "subtitle": "يقظة ثم إغلاق عند هدوء المعالج <12%"
+          }
+        },
+        {
+          "id": "btn_instant_privacy",
+          "label": "خصوصية فورية",
+          "icon": "lock",
+          "tint": "teal",
+          "kind": "macro",
+          "action": "instant_privacy",
+          "payload": {
+            "subtitle": "كتم الصوت + قفل + إطفاء الشاشة"
+          }
+        },
+        {
+          "id": "btn_deep_focus",
+          "label": "تركيز عميق",
+          "icon": "zap",
+          "tint": "neutral",
+          "kind": "macro",
+          "action": "deep_focus",
+          "payload": {
+            "subtitle": "وضع اليقظة وإلغاء الحارس الذكي"
+          }
+        }
+      ]
+    },
+    {
+      "id": "media-control",
+      "title": "وسائط وتحكم",
+      "buttons": [
+        {
+          "id": "btn_media_play",
+          "label": "تشغيل / إيقاف",
+          "icon": "play",
+          "tint": "yellow",
+          "kind": "media",
+          "action": "media_play_pause",
+          "payload": {}
+        },
+        {
+          "id": "btn_media_next",
+          "label": "التالي",
+          "icon": "skip-forward",
+          "tint": "blue",
+          "kind": "media",
+          "action": "media_next",
+          "payload": {}
+        },
+        {
+          "id": "btn_media_prev",
+          "label": "السابق",
+          "icon": "skip-back",
+          "tint": "blue",
+          "kind": "media",
+          "action": "media_prev",
+          "payload": {}
+        },
+        {
+          "id": "btn_volume_mute",
+          "label": "كتم الصوت",
+          "icon": "volume-x",
+          "tint": "neutral",
+          "kind": "media",
+          "action": "volume_mute",
+          "payload": {}
+        },
+        {
+          "id": "btn_screen_off",
+          "label": "إطفاء الشاشة",
+          "icon": "monitor-off",
+          "tint": "teal",
+          "kind": "media",
+          "action": "screen_off",
+          "payload": {}
+        },
+        {
+          "id": "btn_ping_sound",
+          "label": "رنين للجهاز",
+          "icon": "bell",
+          "tint": "yellow",
+          "kind": "media",
+          "action": "ping_sound",
+          "payload": {}
+        }
+      ]
+    }
+  ]
+}

@@ -1,7 +1,7 @@
 @echo off
-title Jisr (Rust Native) - Auto Tablet & USB Setup
+title Jisr (Rust Native) - Auto Tablet ^& USB Setup
 echo ============================================================
-echo   Jisr // PC Command & Continuity Hub (Rust Native) - Setup
+echo   Jisr // PC Command ^& Continuity Hub (Rust Native) - Setup
 echo ============================================================
 echo.
 set "EXE=%~dp0jisr.exe"

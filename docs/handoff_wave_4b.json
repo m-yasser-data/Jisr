@@ -1,0 +1,30 @@
+{
+  "wave": "4B",
+  "status": "release_ready",
+  "version": "1.1.0",
+  "audio_hub_features": [
+    "device_select",
+    "latency_presets",
+    "ima_adpcm",
+    "adaptive_drop",
+    "speaker_restore",
+    "hud_vu"
+  ],
+  "mic_uplink_features": [
+    "cpal_virtual_cable",
+    "resampler",
+    "gain_noise_gate",
+    "ptt_mute",
+    "zero_ghost_mic",
+    "loop_guard"
+  ],
+  "tests_total": 16,
+  "tests_passed": 16,
+  "tests_failed": 0,
+  "release_binary_path": "target/release/jisr.exe",
+  "release_binary_size_mb": 6.44,
+  "cargo_test_warnings": 0,
+  "cargo_release_warnings": 0,
+  "banned_crates_count": 0,
+  "mcp_stdio_smoke_test": "pass"
+}

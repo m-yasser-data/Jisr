@@ -3,8 +3,8 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 use jisr::{
-    ai_brain, api, audio_relay, continuity, deck, files, input, mcp, net_bridge, security,
-    telemetry, tray,
+    ai_brain, api, audio_relay, continuity, deck, files, input, mcp, mic_uplink, net_bridge,
+    security, telemetry, tray,
 };
 
 use ai_brain::AiOrchestrator;
@@ -15,6 +15,7 @@ use deck::DeckManager;
 use files::FileCageManager;
 use input::InputController;
 use mcp::McpRuntime;
+use mic_uplink::MicUplinkHub;
 use net_bridge::NetBridgeManager;
 use security::{
     load_dotenv_if_present, resolve_config_dir, resolve_data_dir, set_autostart_enabled,
@@ -312,6 +313,7 @@ fn main() {
     });
 
     let audio = AudioRelayHub::new(Arc::clone(&security), Arc::clone(&tray_flags));
+    let mic = MicUplinkHub::new(Arc::clone(&security), audio.loop_guard(), true);
     let files = FileCageManager::new(Arc::clone(&security));
     let net_bridge = NetBridgeManager::new(Arc::clone(&security), Arc::clone(&tray_flags));
     let ai_brain = AiOrchestrator::new(
@@ -340,6 +342,7 @@ fn main() {
         input: Arc::clone(&input),
         telemetry: Arc::clone(&telemetry),
         audio: Arc::clone(&audio),
+        mic: Arc::clone(&mic),
         files: Arc::clone(&files),
         net_bridge: Arc::clone(&net_bridge),
         ai_brain: Arc::clone(&ai_brain),
@@ -504,7 +507,7 @@ fn main() {
                 }
             });
 
-            // 2s Continuity Smart-Guard Tick
+            // 2s Continuity Smart-Guard & Lightweight PC Clipboard Auto-Push Tick
             let cont_state = tokio_state.clone();
             let mut cont_shutdown = tokio_shutdown_rx.clone();
             let continuity_task = tokio::spawn(async move {
@@ -517,6 +520,14 @@ fn main() {
                             }
                         }
                         _ = ticker.tick() => {
+                            if !cont_state.security.is_panic_locked()
+                                && !cont_state.continuity.is_clipboard_privacy_paused().0
+                            {
+                                let cm = Arc::clone(&cont_state.continuity);
+                                tokio::task::spawn_blocking(move || {
+                                    let _ = cm.poll_os_clipboard_once();
+                                });
+                            }
                             if !cont_state.continuity.has_active_smart_guard() {
                                 continue;
                             }
@@ -562,9 +573,11 @@ fn main() {
                     .run_listener_manager(tokio_shutdown_rx.clone()),
             );
 
-            // AudioRelay & AI Panic Lock Watcher (immediately drops capture, restores volume, and purges confirm_nonces)
+            // AudioRelay, Mic Uplink, Continuity Clipboard & AI Panic Lock Watcher
             let audio_panic_hub = Arc::clone(&tokio_state.audio);
+            let mic_panic_hub = Arc::clone(&tokio_state.mic);
             let ai_panic_brain = Arc::clone(&tokio_state.ai_brain);
+            let cont_panic_mgr = Arc::clone(&tokio_state.continuity);
             let mut audio_panic_rx = tokio_state.security.subscribe_panic();
             let mut audio_panic_shutdown = tokio_shutdown_rx.clone();
             let audio_panic_task = tokio::spawn(async move {
@@ -579,7 +592,9 @@ fn main() {
                             match res {
                                 Ok(()) | Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => {
                                     audio_panic_hub.handle_panic_lock();
+                                    mic_panic_hub.handle_panic_lock();
                                     ai_panic_brain.clear_pending_nonces();
+                                    cont_panic_mgr.handle_panic_lock();
                                 }
                                 Err(tokio::sync::broadcast::error::RecvError::Closed) => break,
                             }
@@ -667,6 +682,8 @@ fn main() {
     }
 
     let _ = shutdown_tx.send(true);
+    continuity.handle_panic_lock();
+    mic.shutdown();
     audio.shutdown();
     security.remove_console_capability();
     security.flush_audit_log();

@@ -8,6 +8,7 @@ pub mod deck;
 pub mod files;
 pub mod input;
 pub mod mcp;
+pub mod mic_uplink;
 pub mod net_bridge;
 pub mod reports;
 pub mod security;
