@@ -14,3 +14,4 @@ ai_providers.json
 config/tls/
 logs/
 _backup_miqat_legacy/
+config/scratchpad.md
