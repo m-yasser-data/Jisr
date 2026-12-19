@@ -2981,6 +2981,8 @@
       this.channels = 2;
       this.gain = 1.0;
       this.nextPlayTime = 0;
+      this.fallbackEnvelope = null;
+      this.fallbackFadeAt = null;
       this.targetLeadSec = 0.025;
       this.maxDriftSec = 0.075;
       this.fallbackDrops = 0;
@@ -3169,6 +3171,7 @@
     pausePlayback() {
       if (!this.playing) return;
       this.paused = true;
+      this.resetFallback();
       if (this.ctx && this.ctx.state === "running") {
         this.ctx.suspend().catch((err) => console.debug("audio pause suspend:", err));
       }
@@ -3254,7 +3257,7 @@
 
       this.playing = true;
       this.engine = canWorklet ? "worklet" : "fallback";
-      this.nextPlayTime = 0;
+      this.resetFallback();
       this.fallbackDrops = 0;
       this.renderUi();
 
@@ -3305,7 +3308,7 @@
         this.acquireWakeLockAndMediaSession();
 
         ws.onmessage = (ev) => {
-          if (!this.playing) return;
+          if (!this.playing || this.ws !== ws) return;
           if (typeof ev.data === "string") {
             try {
               const msg = JSON.parse(ev.data);
@@ -3314,6 +3317,7 @@
                 this.channels = msg.channels === 1 ? 1 : 2;
                 const tLead = Number(msg.target_lead_ms) || 25;
                 const mLead = Number(msg.max_lead_ms) || 75;
+                if (this.targetLeadSec !== tLead / 1000) this.resetFallback();
                 this.targetLeadSec = tLead / 1000;
                 this.maxDriftSec = mLead / 1000;
                 applyAudioStatusUi(msg);
@@ -3390,8 +3394,23 @@
       }
     }
 
+    resetFallback() {
+      // Detach the entire queue, including sources scheduled before a pause.
+      if (this.fallbackEnvelope) this.fallbackEnvelope.disconnect();
+      this.fallbackEnvelope = null;
+      this.fallbackFadeAt = null;
+      this.nextPlayTime = 0;
+    }
+
     scheduleFallbackPcm(arrayBuffer) {
-      if (!this.ctx || !this.gainNode) return;
+      if (!this.ctx || !this.gainNode || this.paused || this.ctx.state !== "running") return;
+      // A Wi-Fi burst can fill the queue in one event loop turn. Never rewind
+      // the start time over sources that Web Audio has already scheduled.
+      if (this.nextPlayTime - this.ctx.currentTime > this.maxDriftSec) {
+        this.fallbackDrops += 1;
+        this.fallbackFadeAt = null;
+        return;
+      }
       const u8 = new Uint8Array(arrayBuffer);
       let int16;
       let channels = this.channels === 1 ? 1 : 2;
@@ -3430,17 +3449,36 @@
         }
       }
 
-      const now = this.ctx.currentTime;
-      if (this.nextPlayTime < now || this.nextPlayTime - now > this.maxDriftSec) {
-        if (this.nextPlayTime - now > this.maxDriftSec) this.fallbackDrops += 1;
-        this.nextPlayTime = now + this.targetLeadSec;
+      if (!this.fallbackEnvelope) {
+        this.fallbackEnvelope = this.ctx.createGain();
+        this.fallbackEnvelope.connect(this.gainNode);
       }
+      const envelope = this.fallbackEnvelope.gain;
+      const now = this.ctx.currentTime;
+      const fade = Math.min(0.003, audioBuf.duration / 2);
+      if (this.nextPlayTime < now + fade) {
+        this.nextPlayTime = now + this.targetLeadSec;
+        this.fallbackFadeAt = null;
+      }
+
+      // Leave a short fade at the tail until the next contiguous packet arrives.
+      // During normal playback the gain stays flat across packet boundaries.
+      if (this.fallbackFadeAt !== null) {
+        envelope.cancelScheduledValues(this.fallbackFadeAt);
+      } else {
+        envelope.setValueAtTime(0, this.nextPlayTime);
+        envelope.linearRampToValueAtTime(1, this.nextPlayTime + fade);
+      }
+      const end = this.nextPlayTime + audioBuf.duration;
+      this.fallbackFadeAt = end - fade;
+      envelope.setValueAtTime(1, this.fallbackFadeAt);
+      envelope.linearRampToValueAtTime(0, end);
 
       const src = this.ctx.createBufferSource();
       src.buffer = audioBuf;
-      src.connect(this.gainNode);
+      src.connect(this.fallbackEnvelope);
       src.start(this.nextPlayTime);
-      this.nextPlayTime += audioBuf.duration;
+      this.nextPlayTime = end;
 
       const ms = Math.max(0, Math.round((this.nextPlayTime - now) * 1000));
       if (els.audioLatencyBadge) els.audioLatencyBadge.textContent = `${ms} ms`;
@@ -3450,7 +3488,7 @@
     async stop(notifyServer = true) {
       this.playing = false;
       this.paused = false;
-      this.nextPlayTime = 0;
+      this.resetFallback();
       this.releaseWakeLockAndMediaSession();
 
       if (this.audioSinkEl) {
