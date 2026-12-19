@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="jisr-version" content="__JISR_VERSION__" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
-  <meta name="theme-color" content="#0B0E14" />
+  <meta name="theme-color" content="#06080D" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
   <meta name="mobile-web-app-capable" content="yes" />
@@ -53,12 +53,12 @@
   <div id="pairOverlay" class="overlay hidden" role="dialog" aria-modal="true" aria-labelledby="pairOverlayTitle">
     <div class="overlay-card">
       <span class="badge badge-accent mono">ZERO-TRUST PAIRING</span>
-      <h2 id="pairOverlayTitle" class="overlay-title">محتاجين نربط الجهاز الأول</h2>
-      <p class="card-sub">امسح الكود بكاميرا التابلت من شاشة الكمبيوتر، أو حط رمز الإقران المؤقت هنا عشان نفتحلك الجلسة بأمان.</p>
+      <h2 id="pairOverlayTitle" class="overlay-title">اربط جهازك بجِسر</h2>
+      <p class="card-sub">امسح الكود بكاميرا الهاتف من شاشة الكمبيوتر، أو حط رمز الإقران المؤقت هنا عشان نفتحلك الجلسة بأمان.</p>
       <form id="pairForm" class="stack-col">
         <label class="field-label">
           <span>رمز الإقران (60 ثانية)</span>
-          <input id="pairCodeInput" type="password" autocomplete="one-time-code" class="text-input mono ltr" placeholder="الصق رمز الإقران هنا..." required />
+          <input dir="ltr" id="pairCodeInput" type="password" autocomplete="one-time-code" class="text-input mono ltr" placeholder="الصق رمز الإقران هنا..." required />
         </label>
         <label class="field-label">
           <span>اسم الجهاز (اختياري)</span>
@@ -67,10 +67,10 @@
         <label class="toggle-row">
           <input id="pairRememberInput" class="toggle-input" type="checkbox" checked />
           <span class="toggle-track"></span>
-          <span>افتكر الجهاز ده لمدة 30 يوم</span>
+          <span>تذكّر هذا الجهاز لمدة 30 يومًا</span>
         </label>
         <div id="pairError" class="banner is-danger hidden" role="alert"></div>
-        <button id="pairSubmitBtn" type="submit" class="btn btn-primary">اربط الجهاز وابدأ</button>
+        <button id="pairSubmitBtn" type="submit" class="btn btn-primary">ربط الجهاز والبدء</button>
       </form>
     </div>
   </div>
@@ -98,7 +98,7 @@
       <h2 id="powerConfirmTitle" class="overlay-title">تأكيد تنفيذ أمر الطاقة</h2>
       <p id="powerConfirmSummary" class="card-sub">راجع الإجراء قبل التنفيذ الفعلي على نظام Windows.</p>
       <div class="cmd-preview-bar" style="margin-block-end: 4px;">
-        <code id="powerConfirmCmd" class="cmd-preview-code mono ltr">--</code>
+        <code dir="ltr" id="powerConfirmCmd" class="cmd-preview-code mono ltr">--</code>
       </div>
       <div class="cta-row">
         <button id="powerConfirmExecuteBtn" type="button" class="btn btn-primary">تأكيد وتنفيذ الآن</button>
@@ -118,7 +118,7 @@
       <p id="aiConfirmSummary" class="card-sub">الأمر يحتاج تأكيد صريح قبل التنفيذ.</p>
       <div id="aiConfirmMeta" class="pair-meta-box hidden">
         <span class="card-sub">الأمر المنقّح</span>
-        <code id="aiConfirmScrubbed" class="pair-code-val mono"></code>
+        <code dir="ltr" id="aiConfirmScrubbed" class="pair-code-val mono"></code>
       </div>
       <div class="cta-row">
         <button id="aiConfirmExecuteBtn" type="button" class="btn btn-primary">تأكيد التنفيذ</button>
@@ -128,52 +128,85 @@
   </div>
 
   <div class="app-shell">
-    <!-- Start Sidebar (>= 768px) -->
+    <!-- Static artwork lives in the document so the embedded server needs no extra route. -->
+    <svg class="silk" viewBox="0 0 1200 620" preserveAspectRatio="none" aria-hidden="true" focusable="false">
+      <defs>
+        <linearGradient id="silkInk" x2=".2" y2="1">
+          <stop stop-color="#62759c"/>
+          <stop offset=".12" stop-color="#161b28"/>
+          <stop offset=".42" stop-color="#020307"/>
+          <stop offset=".8" stop-color="#11182a"/>
+          <stop offset="1" stop-color="#03040a"/>
+        </linearGradient>
+        <linearGradient id="silkLight">
+          <stop stop-color="#ffaf08"/>
+          <stop offset=".16" stop-color="#fff3ad"/>
+          <stop offset=".33" stop-color="#f29400"/>
+          <stop offset=".48" stop-color="#ffe266"/>
+          <stop offset=".61" stop-color="#ffb316"/>
+          <stop offset=".72" stop-color="#fff1bd"/>
+          <stop offset=".85" stop-color="#5eafff"/>
+          <stop offset="1" stop-color="#0a66ff"/>
+        </linearGradient>
+        <g id="threads" fill="none" stroke="url(#silkLight)">
+          <path d="M-20 485C220 235 407 617 660 321S1010 304 1220 44"/>
+          <path d="M-20 477C220 251 407 595 660 328S1010 293 1220 54"/>
+          <path d="M-20 469C220 267 407 573 660 335S1010 282 1220 64"/>
+          <path d="M-20 461C220 283 407 551 660 342S1010 271 1220 74"/>
+          <path d="M-20 453C220 299 407 529 660 349S1010 260 1220 84"/>
+        </g>
+      </defs>
+      <g fill="url(#silkInk)">
+        <path d="M0 240Q236 145 493 345T1200 115V620H0Z"/>
+        <path d="M0 500C300 649 635 125 1200 351V620H0Z"/>
+        <path d="M0 604Q270 424 570 505T1200 365V620H0Z"/>
+      </g>
+      <g opacity=".58">
+        <use href="#threads"/>
+        <use href="#threads" y="12"/>
+        <use href="#threads" y="24"/>
+        <use href="#threads" y="36"/>
+        <use href="#threads" y="48"/>
+      </g>
+      <g fill="none" stroke="url(#silkLight)">
+        <path stroke-width="3" d="M0 510C210 335 416 590 663 344S998 325 1200 96"/>
+        <path stroke-width="2" d="M0 385C277 543 512 430 690 372S988 137 1200 207"/>
+      </g>
+    </svg>
+    <!-- Landscape navigation -->
     <aside class="sidebar" aria-label="القائمة الرئيسية">
-      <div class="brand-box">
-        <img src="/icon.svg?v=__JISR_VERSION__" alt="شعار جِسر" class="brand-logo" width="44" height="44" />
-        <div class="brand-meta">
-          <p class="brand-name">جِسر</p>
-          <span class="brand-tag">التحكم والربط الفوري</span>
-        </div>
-      </div>
-
       <p class="nav-section-label">التحكم الأساسي</p>
-      <nav class="sidebar-nav" role="tablist" aria-label="أقسام جِسر الأساسية">
-        <button id="nav-overview" type="button" class="nav-item primary-group active" role="tab" aria-selected="true" aria-controls="view-overview" data-view="overview">
-          <svg class="icon nav-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2v10"/><path d="M18.4 6.6a9 9 0 1 1-12.77.04"/></svg>
-          <span class="nav-item-text">النظرة العامة والطاقة</span>
+      <nav class="sidebar-nav" role="tablist" aria-label="أقسام جِسر الأساسية" aria-orientation="vertical">
+        <button id="nav-deck" type="button" class="nav-item primary-group active" role="tab" aria-selected="true" aria-controls="view-deck" data-view="deck">
+          <svg class="icon nav-icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg>
+          <span class="nav-item-text">لوحة التحكم</span>
         </button>
         <button id="nav-remote" type="button" class="nav-item primary-group" role="tab" aria-selected="false" aria-controls="view-remote" data-view="remote">
           <svg class="icon nav-icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="3"/><line x1="3" y1="14" x2="21" y2="14"/><line x1="12" y1="14" x2="12" y2="20"/></svg>
-          <span class="nav-item-text">اللمس والوسائط</span>
+          <span class="nav-item-text">الصوت واللمس</span>
         </button>
-        <button id="nav-deck" type="button" class="nav-item primary-group" role="tab" aria-selected="false" aria-controls="view-deck" data-view="deck">
-          <svg class="icon nav-icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg>
-          <span class="nav-item-text">لوحة الاختصارات</span>
+        <button type="button" class="nav-item" id="nav-ai" role="tab" aria-selected="false" aria-controls="view-ai" data-view="ai">
+          <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M10 3Q10 12 1 12Q10 12 10 21Q10 12 19 12Q10 12 10 3ZM19 2v6m-3-3h6"/></svg>
+          <span class="nav-item-text">المساعد</span>
         </button>
         <button id="nav-continuity" type="button" class="nav-item primary-group" role="tab" aria-selected="false" aria-controls="view-continuity" data-view="continuity">
           <svg class="icon nav-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"/><rect x="8" y="2" width="8" height="4" rx="1"/></svg>
-          <span class="nav-item-text">الاستمرارية والمفكرة</span>
+          <span class="nav-item-text">الملفات والحافظة</span>
         </button>
-      </nav>
-
-      <p class="nav-section-label">المتابعة والأمان</p>
-      <nav class="sidebar-nav secondary" role="tablist" aria-label="أقسام المتابعة والأمان">
         <button id="nav-monitor" type="button" class="nav-item secondary-group" role="tab" aria-selected="false" aria-controls="view-monitor" data-view="monitor">
           <svg class="icon nav-icon" viewBox="0 0 24 24" aria-hidden="true"><polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/></svg>
-          <span class="nav-item-text">المراقبة والتركيز</span>
+          <span class="nav-item-text">النظام والأداء</span>
         </button>
-        <button id="nav-devices" type="button" class="nav-item secondary-group" role="tab" aria-selected="false" aria-controls="view-devices" data-view="devices">
-          <svg class="icon nav-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
-          <span class="nav-item-text">التقارير والأجهزة</span>
+        <button id="phone-sidebar" type="button" class="nav-item" role="tab" aria-selected="false" aria-controls="view-devices" data-view="devices" aria-label="ربط الهاتف بالكمبيوتر">
+          <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="2" width="14" height="20" rx="3"/><path d="M9 10h6m-3-3v6m-1 5h2"/></svg>
+          <span>ربط الهاتف</span>
         </button>
       </nav>
 
       <div class="sidebar-status-box">
         <div class="sidebar-status-row">
           <span>الجهاز <bdi class="version-chip mono" dir="ltr">v__JISR_VERSION__</bdi></span>
-          <strong id="sidebarHost" class="mono">--</strong>
+          <strong dir="ltr" id="sidebarHost" class="mono">--</strong>
         </div>
         <div class="sidebar-status-row">
           <span>البث المباشر</span>
@@ -185,49 +218,51 @@
         </div>
       </div>
     </aside>
-
     <!-- Main Content Area -->
     <div class="main-area">
-      <!-- Content Header: Title at start, Tools at end -->
+      <!-- Persistent controls -->
       <header class="content-header">
-        <div class="header-title-wrap">
-          <h1 id="activeViewTitle" class="page-title">النظرة العامة والطاقة</h1>
-          <p id="activeViewSubtitle" class="page-subtitle">تحكم سريع في طاقة الكمبيوتر، المؤقت، ووضع اليقظة</p>
-        </div>
-
-        <div class="header-tools">
-          <span id="hdrMicLivePill" class="status-pill is-live-mic hidden"><i class="live-dot" aria-hidden="true"></i><span>MIC LIVE</span></span>
-          <span id="clientRolePill" class="status-pill hidden">وضع التابلت</span>
-
-          <div class="status-cluster" role="group" aria-label="مؤشرات النظام">
-            <span class="status-pill"><span>المعالج</span><strong id="hdrCpu" class="mono">--%</strong></span>
-            <span class="status-pill"><span>الذاكرة</span><strong id="hdrRam" class="mono">--%</strong></span>
-            <span id="hdrBatteryPill" class="status-pill hidden"><span>البطارية</span><strong id="hdrBattery" class="mono">--%</strong></span>
-          </div>
-
-          <div class="header-actions">
-            <button id="awakeQuickBtn" type="button" class="btn btn-secondary btn-compact" aria-pressed="false" title="وضع اليقظة — منع السكون وإطفاء الشاشة">
-              <svg class="icon icon-sm" viewBox="0 0 24 24" aria-hidden="true"><path d="M17 8h1a4 4 0 1 1 0 8h-1"/><path d="M3 8h14v7a4 4 0 0 1-4 4H7a4 4 0 0 1-4-4V8z"/><path d="M6 2v3M10 2v3M14 2v3"/></svg>
-              <span id="awakeQuickText">اليقظة: مقفولة</span>
-            </button>
-
-            <div class="tool-icons" role="group" aria-label="أدوات سريعة">
-              <button id="openCmdBtn" type="button" class="btn-icon" title="لوحة الأوامر السريعة (Ctrl+K)" aria-label="لوحة الأوامر السريعة">
-                <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg>
-              </button>
-
-              <button id="eyeModeBtn" type="button" class="btn-icon" title="الوضع الليلي الخافت" aria-label="الوضع الليلي الخافت">
-                <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/></svg>
-              </button>
-
-              <button id="themeToggleBtn" type="button" class="btn-icon" title="تبديل الوضع الليلي والفاتح" aria-label="تبديل الوضع الليلي والفاتح">
-                <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M4.93 19.07l1.41-1.41M17.66 6.34l1.41-1.41"/></svg>
-              </button>
-            </div>
+        <div class="brand-box">
+          <img src="/icon.svg?v=__JISR_VERSION__" alt="شعار جِسر" class="brand-logo" width="44" height="44" />
+          <div class="brand-meta">
+            <p class="brand-name">جِسر</p>
           </div>
         </div>
+
+        <button id="nav-devices" aria-label="الربط والأمان" type="button" data-view="devices" aria-controls="view-devices" title="الربط والأمان">
+          <span id="connectionPill" role="status">اتصال…</span>
+          <span class="link-label">الربط والأمان</span>
+          <svg class="icon icon-sm" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>
+        </button>
+        <span id="hdrMicLivePill" class="status-pill is-live-mic hidden"><i class="live-dot" aria-hidden="true"></i><span>MIC LIVE</span></span>
+        <span id="clientRolePill" class="status-pill hidden">وضع التابلت</span>
+        <div class="tool-icons" role="group" aria-label="أدوات سريعة">
+          <button id="openCmdBtn" type="button" class="btn-icon" title="لوحة الأوامر السريعة (Ctrl+K)" aria-label="لوحة الأوامر السريعة">
+            <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg>
+          </button>
+
+          <button id="eyeModeBtn" type="button" class="btn-icon" title="الوضع الليلي الخافت" aria-label="الوضع الليلي الخافت">
+            <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/></svg>
+          </button>
+
+          <button id="themeToggleBtn" type="button" class="btn-icon" title="تبديل الوضع الليلي والفاتح" aria-label="تبديل الوضع الليلي والفاتح">
+            <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M4.93 19.07l1.41-1.41M17.66 6.34l1.41-1.41"/></svg>
+          </button>
+        </div>
+        <button id="panicLockBtn" disabled type="button" class="btn btn-danger-outline btn-compact">قفل طارئ</button>
       </header>
 
+      <div class="workspace-heading">
+        <div class="header-title-wrap">
+          <h1 id="activeViewTitle" class="page-title">التحكم السريع</h1>
+          <p id="activeViewSubtitle" class="page-subtitle">تحكم سريع في طاقة الكمبيوتر، المؤقت، ووضع اليقظة</p>
+        </div>
+        <div class="status-cluster" role="group" aria-label="مؤشرات النظام">
+          <span class="status-pill"><span>المعالج</span><strong id="hdrCpu" class="mono">--%</strong></span>
+          <span class="status-pill"><span>الذاكرة</span><strong id="hdrRam" class="mono">--%</strong></span>
+          <span id="hdrBatteryPill" class="status-pill hidden"><span>البطارية</span><strong id="hdrBattery" class="mono">--%</strong></span>
+        </div>
+      </div>
       <!-- Global Alert Banners -->
       <section id="externalBanner" class="banner is-danger hidden" aria-live="polite">
         <div>
@@ -247,152 +282,17 @@
 
       <main>
         <!-- ==================== VIEW 1: OVERVIEW & POWER ==================== -->
-        <section id="view-overview" role="tabpanel" aria-labelledby="nav-overview" class="view-panel">
-          <!-- Top Shortcut Cards Row (~118px, 40x40px tinted icon box) -->
-          <div class="shortcuts-row" aria-label="اختصارات سريعة">
-            <button type="button" class="shortcut-card" data-macro="cinema_sleep">
-              <span class="icon-box-40 tint-yellow">
-                <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>
-              </span>
-              <span class="shortcut-meta">
-                <span class="shortcut-title">نوم سينمائي</span>
-                <span class="shortcut-desc">وطّي الصوت واطفي الشاشة واقفل بعد 30د</span>
-              </span>
-            </button>
+        <section id="view-overview" role="tabpanel" aria-labelledby="nav-overview" class="view-panel hidden">
 
-            <button type="button" class="shortcut-card" data-macro="night_render">
-              <span class="icon-box-40 tint-blue">
-                <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="4" width="16" height="16" rx="2"/><rect x="9" y="9" width="6" height="6"/><line x1="9" y1="1" x2="9" y2="4"/><line x1="15" y1="1" x2="15" y2="4"/><line x1="9" y1="20" x2="9" y2="23"/><line x1="15" y1="20" x2="15" y2="23"/></svg>
-              </span>
-              <span class="shortcut-meta">
-                <span class="shortcut-title">حارس الرندر الليلي</span>
-                <span class="shortcut-desc">اقفل أول ما المعالج يهدى تحت 12%</span>
-              </span>
-            </button>
-
-            <button type="button" class="shortcut-card" data-macro="instant_privacy">
-              <span class="icon-box-40 tint-teal">
-                <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
-              </span>
-              <span class="shortcut-meta">
-                <span class="shortcut-title">خصوصية فورية</span>
-                <span class="shortcut-desc">اكتم الصوت واقفل الجهاز والشاشة فوراً</span>
-              </span>
-            </button>
-
-            <button type="button" class="shortcut-card" data-macro="deep_focus">
-              <span class="icon-box-40 tint-neutral">
-                <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg>
-              </span>
-              <span class="shortcut-meta">
-                <span class="shortcut-title">تركيز ويقظة</span>
-                <span class="shortcut-desc">امنع السكون وقت الشغل أو التحميل</span>
-              </span>
+          <div class="cta-row">
+            <button class="btn btn-secondary" data-view="deck">عودة إلى التحكم</button>
+            <button id="awakeQuickBtn" type="button" class="btn btn-secondary btn-compact" aria-pressed="false" title="وضع اليقظة — منع السكون وإطفاء الشاشة">
+              <svg class="icon icon-sm" viewBox="0 0 24 24" aria-hidden="true"><path d="M17 8h1a4 4 0 1 1 0 8h-1"/><path d="M3 8h14v7a4 4 0 0 1-4 4H7a4 4 0 0 1-4-4V8z"/><path d="M6 2v3M10 2v3M14 2v3"/></svg>
+              <span id="awakeQuickText">اليقظة: مقفولة</span>
             </button>
           </div>
-
-          <section id="systemReadinessCard" class="card" aria-labelledby="systemReadinessTitle">
-            <div class="card-header">
-              <div>
-                <h2 id="systemReadinessTitle" class="card-title">جاهزية النظام</h2>
-                <p class="card-sub">فحص الاتصال والمايك والمساعد الذكي على الجهاز ده</p>
-              </div>
-              <button id="readinessRefreshBtn" type="button" class="btn btn-secondary btn-compact">إعادة الفحص</button>
-            </div>
-            <div class="stack-col" aria-live="polite">
-              <div>
-                <span id="readinessConnectionBadge" class="badge">جاري الفحص</span>
-                <p id="readinessConnectionDetail" class="card-sub">بنراجع أمان الاتصال للمايك والإملاء الصوتي.</p>
-              </div>
-              <div>
-                <span id="readinessMicBadge" class="badge">جاري الفحص</span>
-                <p id="readinessMicDetail" class="card-sub">بنبحث عن تعريف VB-Cable.</p>
-                <p id="readinessMicSteps" class="inline-alert is-warning hidden" role="note">لتثبيته مجانًا: نزّل VB-CABLE من موقع VB-Audio الرسمي، شغّل Setup كمسؤول، ثبّت التعريف ثم أعد تشغيل ويندوز وتأكد من ظهور CABLE Input.</p>
-              </div>
-              <div>
-                <span id="readinessAiBadge" class="badge">جاري الفحص</span>
-                <p id="readinessAiDetail" class="card-sub">بنراجع إعدادات المساعد والاحتياطي.</p>
-              </div>
-              <p id="readinessRuntimeDetail" class="card-sub mono"></p>
-              <div class="inline-form">
-                <button id="copyReadinessUsbBtn" type="button" class="btn btn-secondary">نسخ أمر USB</button>
-                <button id="copyReadinessFirewallBtn" type="button" class="btn btn-secondary">نسخ أمر الفايروول للشبكة الخاصة</button>
-              </div>
-            </div>
-          </section>
-
-          <!-- Zero-Knowledge AI Orchestrator + ar-EG Voice Bar -->
-          <div class="card ai-bar-card">
-            <div class="card-header" style="margin-block-end: 10px;">
-              <div>
-                <h2 class="card-title">المساعد الذكي (Zero-Knowledge AI)</h2>
-                <p class="card-sub">اكتب أو اتكلم بالمصري — البيانات الشخصية والمسارات بتتنظف محلياً قبل أي إرسال</p>
-              </div>
-              <span id="aiModeBadge" class="badge">جاهز</span>
-            </div>
-            <div class="ai-quick-prompts" role="group" aria-label="أوامر سريعة للمساعد" style="display:flex; flex-wrap:wrap; gap:8px; margin-block-end:10px;">
-              <button type="button" class="btn btn-secondary ai-quick-prompt" data-ai-prompt="حلل أداء الجهاز">حلل أداء الجهاز</button>
-              <button type="button" class="btn btn-secondary ai-quick-prompt" data-ai-prompt="جلسة تركيز 25 دقيقة + كتم">جلسة تركيز 25 دقيقة + كتم</button>
-              <button type="button" class="btn btn-secondary ai-quick-prompt" data-ai-prompt="لقطة شاشة">لقطة شاشة</button>
-              <button type="button" class="btn btn-secondary ai-quick-prompt" data-ai-prompt="افتح مجلد المستلم">افتح مجلد المستلم</button>
-            </div>
-            <form id="aiCommandForm" class="inline-form">
-              <div class="input-group">
-                <svg class="icon icon-sm input-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l1.9 4.6L18.5 9.5l-4.6 1.9L12 16l-1.9-4.6L5.5 9.5l4.6-1.9L12 3z"/><path d="M5 18l.9 2.1L8 21l-2.1.9L5 24l-.9-2.1L2 21l2.1-.9L5 18z"/></svg>
-                <input id="aiPromptInput" type="text" maxlength="400" class="input-field" placeholder="مثال: اطفي الجهاز بعد نص ساعة، أو وطّي الصوت، أو ابدأ بومودورو..." autocomplete="off" />
-              </div>
-              <button id="aiMicBtn" type="button" class="btn-icon" title="إملاء صوتي بالمصري (ar-EG)" aria-label="إملاء صوتي بالمصري">
-                <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 1a3 3 0 0 0-3 3v8a3 3 0 0 0 6 0V4a3 3 0 0 0-3-3z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><line x1="12" y1="19" x2="12" y2="23"/><line x1="8" y1="23" x2="16" y2="23"/></svg>
-              </button>
-              <button id="aiSendBtn" type="submit" class="btn btn-selected">نفّذ الأمر</button>
-            </form>
-            <p id="aiMicNotice" class="inline-alert is-warning hidden" role="status" style="margin-block-start: 10px;"></p>
-            <div id="aiReplyBox" class="ai-reply-box hidden" aria-live="polite">
-              <span id="aiReplyBadge" class="badge badge-accent">وضع أوفلاين آمن</span>
-              <span id="aiReplyText" class="ai-reply-text"></span>
-            </div>
-          </div>
-
           <div class="workspace-grid">
             <div class="stack-col">
-              <section id="aiProvidersCard" class="card" aria-labelledby="aiProvidersTitle">
-                <div class="card-header">
-                  <div>
-                    <h2 id="aiProvidersTitle" class="card-title">إعداد المساعد الذكي والمزودين</h2>
-                    <p class="card-sub">إعداد محلي للمزود الأساسي والاحتياطي. المفاتيح لا تظهر بعد الحفظ.</p>
-                  </div>
-                  <span class="badge">لوحة الكمبيوتر فقط</span>
-                </div>
-                <div id="aiProviderPresets" class="inline-form" aria-label="مزودون جاهزون"></div>
-                <div id="aiProviderList" class="stack-col" aria-live="polite"></div>
-                <details class="collapsible-inline">
-                  <summary class="card-title">إضافة وتركيب مزود إضافي (Custom Provider)</summary>
-                  <form id="aiProviderForm" class="stack-col" autocomplete="off">
-                    <input id="aiProviderId" type="hidden" />
-                    <label class="card-sub" for="aiProviderName">اسم المزود</label>
-                    <input id="aiProviderName" class="text-input" maxlength="80" placeholder="مثال: مزودي الخاص" required />
-                    <label class="card-sub" for="aiProviderEndpoint">Endpoint</label>
-                    <input id="aiProviderEndpoint" class="text-input mono ltr" maxlength="2048" placeholder="https://api.example.com/v1/chat/completions" required />
-                    <label class="card-sub" for="aiProviderModel">الموديل</label>
-                    <input id="aiProviderModel" class="text-input mono ltr" maxlength="160" placeholder="model-name" required />
-                    <label class="card-sub" for="aiProviderKey">API Key (اتركه فارغًا للإبقاء على المفتاح المحفوظ)</label>
-                    <input id="aiProviderKey" type="password" class="text-input mono ltr" autocomplete="new-password" placeholder="اختياري لـ Ollama المحلي" />
-                    <div class="inline-form">
-                      <button id="aiProviderTestBtn" type="button" class="btn btn-secondary">اختبار الاتصال</button>
-                      <button type="submit" class="btn btn-primary">حفظ واختبار الاتصال</button>
-                    </div>
-                    <p id="aiProviderNotice" class="inline-alert hidden" role="status" aria-live="polite"></p>
-                  </form>
-                </details>
-                <div class="inline-form">
-                  <label class="card-sub" for="aiProviderPrimary">المزود الأساسي</label>
-                  <select id="aiProviderPrimary" class="text-input"></select>
-                  <label class="card-sub" for="aiProviderFallback">المزود الاحتياطي</label>
-                  <select id="aiProviderFallback" class="text-input"></select>
-                  <button id="aiProviderSelectionSave" type="button" class="btn btn-secondary">حفظ الاختيار</button>
-                </div>
-              </section>
-
               <!-- Power Actions Card -->
               <div class="card">
                 <div class="card-header">
@@ -474,7 +374,7 @@
                   <div class="dual-grid">
                     <label class="field-label">
                       <span>نفّذ عند الساعة</span>
-                      <input id="clockInput" type="time" value="06:00" class="text-input mono ltr" />
+                      <input dir="ltr" id="clockInput" type="time" value="06:00" class="text-input mono ltr" />
                     </label>
                     <div class="field-label">
                       <span>ملاحظة</span>
@@ -528,7 +428,7 @@
 
                     <div id="termPreviewBar" class="cmd-preview-bar">
                       <span class="card-sub">الأمر اللي هيتنفذ:</span>
-                      <code id="cmdPreview" class="cmd-preview-code mono ltr">shutdown /s /t 900</code>
+                      <code dir="ltr" id="cmdPreview" class="cmd-preview-code mono ltr">shutdown /s /t 900</code>
                       <button id="copyCmdBtn" type="button" class="btn btn-secondary btn-compact">انسخ الأمر</button>
                     </div>
                   </div>
@@ -582,40 +482,362 @@
                 </div>
               </div>
 
-              <details class="card collapsible-card">
-                <summary class="collapsible-summary">
-                  <span class="collapsible-heading">
-                    <span class="card-title">حالة الجهاز السريعة</span>
-                    <span class="card-sub">خمول: <strong id="overviewIdleVal" class="mono">0</strong> ث</span>
-                  </span>
-                  <span class="collapsible-chevron" aria-hidden="true"><svg class="icon" viewBox="0 0 24 24"><polyline points="6 9 12 15 18 9"/></svg></span>
-                </summary>
-                <div class="collapsible-body">
-                  <div class="spark-box">
-                    <div class="spark-legend">
-                      <span><i class="legend-dot dot-cpu"></i>المعالج <strong id="overviewCpuVal" class="mono">0%</strong></span>
-                      <span><i class="legend-dot dot-ram"></i>الذاكرة <strong id="overviewRamVal" class="mono">0%</strong></span>
-                      <span>التشغيل <strong id="overviewUptimeVal" class="mono">--:--:--</strong></span>
-                    </div>
-                    <svg class="spark-svg" viewBox="0 0 360 84" preserveAspectRatio="none" aria-label="رسم بياني سريع للمعالج والذاكرة">
-                      <path id="overviewRamLine" class="spark-line-ram" fill="none" stroke-width="2" stroke-dasharray="4 3" d="" />
-                      <path id="overviewCpuLine" class="spark-line-cpu" fill="none" stroke-width="2.4" d="" />
-                    </svg>
-                  </div>
-                  <div class="cta-row">
-                    <button id="exportTelemetryCsvBtn" type="button" class="btn btn-secondary">تصدير CSV (Excel)</button>
-                    <button id="exportTelemetryJsonBtn" type="button" class="btn btn-secondary">تصدير JSON</button>
-                  </div>
-                </div>
-              </details>
             </div>
           </div>
         </section>
 
+
+        <section id="view-ai" role="tabpanel" aria-labelledby="nav-ai" class="view-panel hidden">
+          <div class="chat-head">
+            <button type="button" class="btn btn-secondary hidden" id="providersOpen" aria-haspopup="dialog">إعداد المزودين</button>
+              <span id="aiModeBadge" class="badge">جاهز</span>
+          </div>
+          <dialog id="providersDialog" aria-labelledby="aiProvidersTitle">
+            <form method="dialog"><button class="btn btn-secondary">إغلاق الإعدادات</button></form>
+              <section id="aiProvidersCard" class="card" aria-labelledby="aiProvidersTitle">
+                <div class="card-header">
+                  <div>
+                    <h2 id="aiProvidersTitle" class="card-title">إعداد المساعد الذكي والمزودين</h2>
+                    <p class="card-sub">إعداد محلي للمزود الأساسي والاحتياطي. المفاتيح لا تظهر بعد الحفظ.</p>
+                  </div>
+                  <span class="badge">لوحة الكمبيوتر فقط</span>
+                </div>
+                <div id="aiProviderPresets" class="inline-form" aria-label="مزودون جاهزون"></div>
+                <div id="aiProviderList" class="stack-col" aria-live="polite"></div>
+                <details class="collapsible-inline">
+                  <summary class="card-title">إضافة وتركيب مزود إضافي (Custom Provider)</summary>
+                  <form id="aiProviderForm" class="stack-col" autocomplete="off">
+                    <input id="aiProviderId" type="hidden" />
+                    <label class="card-sub" for="aiProviderName">اسم المزود</label>
+                    <input id="aiProviderName" class="text-input" maxlength="80" placeholder="مثال: مزودي الخاص" required />
+                    <label class="card-sub" for="aiProviderEndpoint">Endpoint</label>
+                    <input id="aiProviderEndpoint" dir="ltr" class="text-input mono ltr" maxlength="2048" placeholder="https://api.example.com/v1/chat/completions" required />
+                    <label class="card-sub" for="aiProviderModel">الموديل</label>
+                    <input dir="ltr" id="aiProviderModel" class="text-input mono ltr" maxlength="160" placeholder="model-name" required />
+                    <label class="card-sub" for="aiProviderKey">API Key (اتركه فارغًا للإبقاء على المفتاح المحفوظ)</label>
+                    <input dir="ltr" id="aiProviderKey" type="password" class="text-input mono ltr" autocomplete="new-password" placeholder="اختياري لـ Ollama المحلي" />
+                    <div class="inline-form">
+                      <button id="aiProviderTestBtn" type="button" class="btn btn-secondary">اختبار الاتصال</button>
+                      <button type="submit" class="btn btn-primary">حفظ واختبار الاتصال</button>
+                    </div>
+                    <p id="aiProviderNotice" class="inline-alert hidden" role="status" aria-live="polite"></p>
+                  </form>
+                </details>
+                <div class="inline-form">
+                  <label class="card-sub" for="aiProviderPrimary">المزود الأساسي</label>
+                  <select id="aiProviderPrimary" class="text-input"></select>
+                  <label class="card-sub" for="aiProviderFallback">المزود الاحتياطي</label>
+                  <select id="aiProviderFallback" class="text-input"></select>
+                  <button id="aiProviderSelectionSave" type="button" class="btn btn-secondary">حفظ الاختيار</button>
+                </div>
+              </section>
+          </dialog>
+          <div id="conversation" role="log" aria-label="محادثة الجلسة">
+            <div id="chatWelcome">
+              <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M10 3Q10 12 1 12Q10 12 10 21Q10 12 19 12Q10 12 10 3ZM19 2v6m-3-3h6"/></svg>
+              <h2>كيف أساعدك؟</h2>
+              <p>اسأل عن أداء الكمبيوتر أو اختر أمرًا سريعًا.</p>
+            </div>
+            <div id="chatHistory"></div>
+            <div id="aiReplyBox" class="ai-reply-box hidden" aria-live="polite">
+              <span id="aiReplyBadge" class="badge badge-accent">المساعد</span>
+              <span id="aiReplyText" class="ai-reply-text"></span>
+            </div>
+          </div>
+          <div class="composer">
+            <div class="ai-quick-prompts" role="group" aria-label="أوامر سريعة للمساعد">
+              <button type="button" class="btn btn-secondary ai-quick-prompt" data-ai-prompt="حلل أداء الجهاز">حلل أداء الجهاز</button>
+              <button type="button" class="btn btn-secondary ai-quick-prompt" data-ai-prompt="جلسة تركيز 25 دقيقة + كتم">جلسة تركيز 25 دقيقة + كتم</button>
+              <button type="button" class="btn btn-secondary ai-quick-prompt" data-ai-prompt="لقطة شاشة">لقطة شاشة</button>
+              <button type="button" class="btn btn-secondary ai-quick-prompt" data-ai-prompt="افتح مجلد المستلم">افتح مجلد المستلم</button>
+            </div>
+            <form id="aiCommandForm" class="inline-form">
+              <div class="input-group">
+                <svg class="icon icon-sm input-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l1.9 4.6L18.5 9.5l-4.6 1.9L12 16l-1.9-4.6L5.5 9.5l4.6-1.9L12 3z"/><path d="M5 18l.9 2.1L8 21l-2.1.9L5 24l-.9-2.1L2 21l2.1-.9L5 18z"/></svg>
+                <input aria-label="رسالتك للمساعد" id="aiPromptInput" type="text" maxlength="400" class="input-field" placeholder="مثال: اطفي الجهاز بعد نص ساعة، أو وطّي الصوت، أو ابدأ بومودورو..." autocomplete="off" />
+              </div>
+              <button id="aiMicBtn" type="button" class="btn-icon" title="إملاء صوتي بالمصري (ar-EG)" aria-label="إملاء صوتي بالمصري">
+                <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 1a3 3 0 0 0-3 3v8a3 3 0 0 0 6 0V4a3 3 0 0 0-3-3z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><line x1="12" y1="19" x2="12" y2="23"/><line x1="8" y1="23" x2="16" y2="23"/></svg>
+              </button>
+              <button id="aiSendBtn" type="submit" class="btn btn-selected">إرسال</button>
+            </form>
+            <p id="aiMicNotice" class="inline-alert is-warning hidden" role="status" style="margin-block-start: 10px;"></p>
+          </div>
+        </section>
         <!-- ==================== VIEW 2: REMOTE TRACKPAD & MEDIA ==================== -->
         <section id="view-remote" role="tabpanel" aria-labelledby="nav-remote" class="view-panel hidden">
           <div class="workspace-grid">
             <div class="stack-col">
+              <!-- Wave 2 & 4B: Jisr Audio Hub (PC -> Tablet) -->
+              <details open id="audioRelayCard" class="card collapsible-card">
+                <summary class="collapsible-summary">
+                  <span class="collapsible-heading">
+                    <span class="card-title">بث صوت الكمبيوتر</span>
+                    <span class="card-sub">استمع من التابلت حتى عند تبديل التطبيقات.</span>
+                  </span>
+                  <span class="collapsible-summary-tools">
+                    <span id="audioEngineBadge" class="badge mono">READY</span>
+                    <span id="audioLatencyBadge" class="badge badge-accent mono">-- ms</span>
+                    <span class="collapsible-chevron" aria-hidden="true"><svg class="icon" viewBox="0 0 24 24"><polyline points="6 9 12 15 18 9"/></svg></span>
+                  </span>
+                </summary>
+                <div class="collapsible-body">
+
+                <div id="audioInsecureNotice" class="banner hidden" role="status">
+                  <div>
+                    <h3 class="banner-title">وضع التوافق شغّال تلقائياً</h3>
+                    <p class="banner-text">الربط عبر USB (<span dir="ltr" class="mono ltr">127.0.0.1</span>) أو HTTPS/TLS بيفعّل وضع <span class="mono">AudioWorklet</span> بأقل تأخير ممكن.</p>
+                  </div>
+                </div>
+
+                <div class="audio-controls-grid">
+                  <button id="audioRelayToggleBtn" type="button" class="btn btn-selected">
+                    <svg class="icon icon-sm" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 18v-6a9 9 0 0 1 18 0v6"/><path d="M21 19a2 2 0 0 1-2 2h-1a2 2 0 0 1-2-2v-3a2 2 0 0 1 2-2h3zM3 19a2 2 0 0 0 2 2h1a2 2 0 0 0 2-2v-3a2 2 0 0 0-2-2H3z"/></svg>
+                    <span id="audioRelayBtnText">تشغيل بث الصوت</span>
+                  </button>
+
+                  <label class="toggle-row">
+                    <input id="audioAutoDimToggle" class="toggle-input" type="checkbox" />
+                    <span class="toggle-track"></span>
+                    <span>تخفيض تلقائي 1%</span>
+                  </label>
+                </div>
+
+                <details class="audio-options">
+                  <summary>مصدر الصوت وجودة البث والسماعة</summary>
+                  <div class="audio-option-row">
+                    <label class="field-label">
+                      <span>مصدر التقاط الصوت (Windows Output)</span>
+                      <div class="inline-form">
+                        <select id="audioDeviceSelect" class="select-input">
+                          <option value="">الافتراضي للنظام (System Default)</option>
+                        </select>
+                        <button id="audioDevicesRefreshBtn" type="button" class="btn btn-secondary btn-compact">تحديث</button>
+                      </div>
+                    </label>
+                  </div>
+
+                  <div class="dual-grid" style="margin-block-start: 12px;">
+                    <div class="audio-option-row" style="margin-block-start: 0;">
+                      <span class="card-sub">ترميز البث</span>
+                      <div class="segmented-control" role="tablist" aria-label="ترميز البث">
+                        <button type="button" class="seg-btn active" data-audio-codec="pcm">PCM (USB)</button>
+                        <button type="button" class="seg-btn" data-audio-codec="adpcm">ADPCM 4:1 (Wi-Fi)</button>
+                      </div>
+                    </div>
+                    <div class="audio-option-row" style="margin-block-start: 0;">
+                      <span class="card-sub">حساسية التأخير</span>
+                      <div class="segmented-control" role="tablist" aria-label="حساسية التأخير">
+                        <button type="button" class="seg-btn" data-audio-preset="low">Low</button>
+                        <button type="button" class="seg-btn active" data-audio-preset="balanced">Balanced</button>
+                        <button type="button" class="seg-btn" data-audio-preset="stable">Stable</button>
+                      </div>
+                    </div>
+                  </div>
+
+                  <div class="audio-option-row">
+                    <span class="card-sub">سماعة الكمبيوتر أثناء البث (تعود تلقائياً عند الإيقاف)</span>
+                    <div class="segmented-control" role="tablist" aria-label="وضع سماعة الكمبيوتر">
+                      <button type="button" class="seg-btn active" data-speaker-mode="keep">احتفاظ بالصوت</button>
+                      <button type="button" class="seg-btn" data-speaker-mode="dim_1_percent">خفض لـ 1%</button>
+                      <button type="button" class="seg-btn" data-speaker-mode="mute">كتم كامل</button>
+                    </div>
+                  </div>
+                </details>
+
+                <p id="audioBackgroundTip" class="audio-bg-tip" role="note">
+                  <svg class="icon icon-sm" viewBox="0 0 24 24" aria-hidden="true"><rect x="6" y="2" width="12" height="20" rx="2"/><line x1="11" y1="18" x2="13" y2="18"/></svg>
+                  <span>لاستمرار الصوت في الخلفية على أندرويد: اضبط بطارية Chrome على غير مقيّد (Unrestricted)</span>
+                </p>
+
+                <div class="audio-hud-grid">
+                  <div class="audio-hud-stat">
+                    <span>معدل النقل</span>
+                    <strong id="audioBitrateVal" class="mono">0.0 KB/s</strong>
+                  </div>
+                  <div class="audio-hud-stat">
+                    <span>التخزين المؤقت</span>
+                    <strong id="audioWorkletBufVal" class="mono">-- ms</strong>
+                  </div>
+                  <div class="audio-hud-stat">
+                    <span>إطارات متجاوزة</span>
+                    <strong id="audioDroppedVal" class="mono">0</strong>
+                  </div>
+                </div>
+
+                <div class="vu-meter-wrap">
+                  <div class="sidebar-status-row">
+                    <span>مستوى الإشارة (VU)</span>
+                    <strong id="audioVuPct" class="mono">0%</strong>
+                  </div>
+                  <div class="vu-meter-track">
+                    <div id="audioVuFill" class="vu-meter-fill"></div>
+                  </div>
+                </div>
+
+                <div class="audio-gain-row">
+                  <label class="field-label" style="width: 100%;">
+                    <div class="sidebar-status-row">
+                      <span>تقوية الصوت (Gain)</span>
+                      <strong id="audioGainVal" class="mono">100%</strong>
+                    </div>
+                    <input id="audioGainRange" type="range" min="100" max="150" step="5" value="100" aria-label="تقوية مستوى الصوت" />
+                  </label>
+                </div>
+                </div>
+              </details>
+
+            </div>
+
+            <div class="stack-col">
+              <!-- Wave 4B: Tablet Mic Uplink (Zero-Ghost-Mic Virtual Mic) -->
+              <details id="micUplinkCard" class="card collapsible-card">
+                <summary class="collapsible-summary">
+                  <span class="collapsible-heading">
+                    <span class="card-title">ميكروفون التابلت</span>
+                    <span class="card-sub"><span id="cableState">جارٍ فحص VB-Cable…</span></span>
+                  </span>
+                  <span class="collapsible-summary-tools">
+                    <span id="micLiveBadge" class="badge mono">OFF</span>
+                    <span class="collapsible-chevron" aria-hidden="true"><svg class="icon" viewBox="0 0 24 24"><polyline points="6 9 12 15 18 9"/></svg></span>
+                  </span>
+                </summary>
+                <div class="collapsible-body">
+
+                <div id="micVirtualNotice" class="banner hidden" role="status">
+                  <div>
+                    <h3 class="banner-title">جهّز مدخل الصوت على الكمبيوتر</h3>
+                    <p class="banner-text">لاستخدام التابلت كمايك في Discord/Zoom، ثبّت برنامج <strong>VB-Audio Virtual Cable</strong> المجاني ثم اختر <code dir="ltr" class="mono ltr">CABLE Input</code> هنا و <code dir="ltr" class="mono ltr">CABLE Output</code> في إعدادات الصوت.</p>
+                  </div>
+                </div>
+
+                <div id="micInsecureNotice" class="banner is-danger hidden" role="alert">
+                  <div>
+                    <h3 class="banner-title">الميكروفون يتطلب اتصالاً آمناً (Secure Context)</h3>
+                    <p class="banner-text">افتح جِسر عبر USB (<code dir="ltr" class="mono ltr">http://127.0.0.1:8765</code>) أو فعّل <span class="mono">HTTPS/TLS</span> لتمكين وصول المتصفح للمايك.</p>
+                  </div>
+                </div>
+
+                <div id="micLoopGuardNotice" class="banner is-danger hidden" role="alert">
+                  <div>
+                    <h3 class="banner-title">حماية حلقة الصدى (Feedback Loop Guard)</h3>
+                    <p id="micLoopGuardText" class="banner-text"></p>
+                  </div>
+                </div>
+
+                <div class="dual-grid">
+                  <label class="field-label">
+                    <span>جهاز الإخراج على الكمبيوتر</span>
+                    <select id="micDeviceSelect" class="select-input">
+                      <option value="">تلقائي (VB-Cable / الافتراضي)</option>
+                    </select>
+                  </label>
+                  <label class="field-label">
+                    <span>معدل العينة (Sample Rate)</span>
+                    <select dir="ltr" id="micRateSelect" class="select-input mono ltr">
+                      <option value="16000">16000 Hz (أقل استهلاك)</option>
+                      <option value="24000">24000 Hz (متوازن)</option>
+                      <option value="48000" selected>48000 Hz (نقاء عالي)</option>
+                    </select>
+                  </label>
+                </div>
+
+                <div class="dual-grid" style="margin-block-start: 12px;">
+                  <div class="audio-gain-row" style="margin-block-start: 0;">
+                    <label class="field-label" style="width: 100%;">
+                      <div class="sidebar-status-row">
+                        <span>تضخيم المايك (Gain)</span>
+                        <strong id="micGainVal" class="mono">1.0x</strong>
+                      </div>
+                      <input id="micGainRange" type="range" min="0.5" max="3.0" step="0.1" value="1.0" aria-label="تضخيم صوت المايك" />
+                    </label>
+                  </div>
+                  <div class="audio-gain-row" style="margin-block-start: 0;">
+                    <label class="field-label" style="width: 100%;">
+                      <div class="sidebar-status-row">
+                        <span>عازل الضوضاء (Noise Gate)</span>
+                        <strong id="micGateVal" class="mono">1.5%</strong>
+                      </div>
+                      <input id="micGateRange" type="range" min="0" max="25" step="0.5" value="1.5" aria-label="عتبة عازل الضوضاء" />
+                    </label>
+                  </div>
+                </div>
+
+                <div class="vu-meter-wrap">
+                  <div class="sidebar-status-row">
+                    <span>مستوى إدخال المايك (Zero-Ghost-Mic VU)</span>
+                    <strong id="micVuPct" class="mono">0%</strong>
+                  </div>
+                  <div class="vu-meter-track">
+                    <div id="micVuFill" class="vu-meter-fill is-mic"></div>
+                  </div>
+                </div>
+
+                <div class="mic-controls-row">
+                  <button id="micPttBtn" type="button" class="btn btn-primary btn-ptt">اضغط مطولاً للتحدث (PTT)</button>
+                  <button id="micLiveToggleBtn" type="button" class="btn btn-selected">تشغيل البث المباشر (Live)</button>
+                  <button id="micMuteBtn" type="button" class="btn btn-secondary">كتم فوري (Mute)</button>
+                  <button id="micSelfTestBtn" type="button" class="btn btn-secondary">فحص ذاتي للمايك</button>
+                </div>
+                <p id="micSelfTestResult" class="card-sub" style="margin-block-start: 10px;">الحالة: المايك مقفول ولا يسجل أي صوت (Zero-Ghost-Mic).</p>
+                </div>
+              </details>
+              <!-- Wave 4A: Voice-to-Cursor (ar-EG / en-US) -->
+              <details open class="card collapsible-card">
+                <summary class="collapsible-summary">
+                  <span class="collapsible-heading">
+                    <span class="card-title">الإملاء عند المؤشر</span>
+                    <span class="card-sub">اتكلم من التابلت وهيتكتب النص فوراً مكان مؤشر الماوس على الكمبيوتر</span>
+                  </span>
+                  <span class="collapsible-chevron" aria-hidden="true"><svg class="icon" viewBox="0 0 24 24"><polyline points="6 9 12 15 18 9"/></svg></span>
+                </summary>
+                <div class="collapsible-body">
+                  <div class="collapsible-row">
+                    <div class="segmented-control" role="tablist" aria-label="لغة الإملاء الصوتي">
+                      <button id="voiceLangArBtn" type="button" class="seg-btn active" data-voice-lang="ar-EG">العربية (ar-EG)</button>
+                      <button id="voiceLangEnBtn" type="button" class="seg-btn" data-voice-lang="en-US">English (en-US)</button>
+                    </div>
+                    <span id="voiceCursorBadge" class="badge mono">READY // ar-EG</span>
+                  </div>
+                  <p class="card-sub">الإملاء بالمايك المباشر يحتاج USB أو HTTPS. على شبكة Wi-Fi (HTTP) استخدم «إملاء مباشر بكيبورد التابلت» تحت — شغّال دائماً من غير HTTPS.</p>
+                  <div id="voiceSupportNotice" class="inline-alert is-warning hidden" role="status">
+                    <span id="voiceSupportText"></span>
+                  </div>
+                  <form id="voiceCursorForm" class="inline-form">
+                    <button id="voiceCursorMicBtn" type="button" class="btn btn-selected">
+                      <svg class="icon icon-sm" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 1a3 3 0 0 0-3 3v8a3 3 0 0 0 6 0V4a3 3 0 0 0-3-3z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><line x1="12" y1="19" x2="12" y2="23"/><line x1="8" y1="23" x2="16" y2="23"/></svg>
+                      <span id="voiceCursorMicText">ابدأ الإملاء</span>
+                    </button>
+                    <div class="input-group">
+                      <input id="voiceCursorInput" type="text" maxlength="400" class="input-field" dir="auto" placeholder="النص الملتقط يظهر هنا (أو اكتب لإرساله للمؤشر مباشرة)..." />
+                    </div>
+                    <button id="voiceCursorSendBtn" type="submit" class="btn btn-secondary">اكتب عند المؤشر</button>
+                  </form>
+                  <p class="card-sub">محمي ضد النوافذ الحساسة وطرفيات الأوامر والقفل الطارئ</p>
+
+                  <!-- Free fallback that works on HTTP LAN via tablet keyboard voice typing -->
+                  <div class="keyboard-dictation-box">
+                    <div class="collapsible-row">
+                      <div>
+                        <h3 class="card-title">إملاء مباشر بكيبورد التابلت</h3>
+                        <p class="card-sub">مجاني وشغّال 100% على Wi-Fi/HTTP — دوس على مايك كيبورد أندرويد (Gboard) واتكلم، والنص يتبعت فوراً لمكان المؤشر على الكمبيوتر.</p>
+                      </div>
+                      <label class="toggle-row">
+                        <input id="keyboardDictationAutoToggle" class="toggle-input" type="checkbox" checked />
+                        <span class="toggle-track"></span>
+                        <span>بث تلقائي بعد كل جملة</span>
+                      </label>
+                    </div>
+                    <textarea id="keyboardDictationInput" class="textarea-input" rows="3" maxlength="2000" dir="auto" inputmode="text" autocapitalize="sentences" autocomplete="off" placeholder="دوس هنا ثم على مايك كيبورد التابلت (Gboard) واتكلم... يدعم العربي والإنجليزي"></textarea>
+                    <div class="cta-row keyboard-dictation-actions">
+                      <button id="keyboardDictationSendBtn" type="button" class="btn btn-selected">إرسال فوري للمؤشر</button>
+                      <button id="keyboardDictationClearBtn" type="button" class="btn btn-secondary">مسح</button>
+                    </div>
+                    <p id="keyboardDictationStatus" class="card-sub" role="status" aria-live="polite">جاهز — اكتب أو اتكلم بكيبورد التابلت والنص هيتبعت فوراً عند المؤشر.</p>
+                    <p class="card-sub">الإرسال عبر <code dir="ltr" class="mono ltr">/api/v1/input</code> مع دعم كامل للعربي والإنجليزي (UTF-16 Unicode) وبدون أي اعتماد على Web Speech API.</p>
+                  </div>
+                </div>
+              </details>
               <div class="card">
                 <div class="card-header">
                   <div>
@@ -707,326 +929,54 @@
                 </details>
               </div>
 
-              <!-- Wave 4A: Voice-to-Cursor (ar-EG / en-US) -->
-              <details class="card collapsible-card">
-                <summary class="collapsible-summary">
-                  <span class="collapsible-heading">
-                    <span class="card-title">الإملاء الصوتي المباشر للمؤشر (Voice-to-Cursor)</span>
-                    <span class="card-sub">اتكلم من التابلت وهيتكتب النص فوراً مكان مؤشر الماوس على الكمبيوتر</span>
-                  </span>
-                  <span class="collapsible-chevron" aria-hidden="true"><svg class="icon" viewBox="0 0 24 24"><polyline points="6 9 12 15 18 9"/></svg></span>
-                </summary>
-                <div class="collapsible-body">
-                  <div class="collapsible-row">
-                    <div class="segmented-control" role="tablist" aria-label="لغة الإملاء الصوتي">
-                      <button id="voiceLangArBtn" type="button" class="seg-btn active" data-voice-lang="ar-EG">العربية (ar-EG)</button>
-                      <button id="voiceLangEnBtn" type="button" class="seg-btn" data-voice-lang="en-US">English (en-US)</button>
-                    </div>
-                    <span id="voiceCursorBadge" class="badge mono">READY // ar-EG</span>
-                  </div>
-                  <p class="card-sub">الإملاء بالمايك المباشر يحتاج USB أو HTTPS. على شبكة Wi-Fi (HTTP) استخدم «إملاء مباشر بكيبورد التابلت» تحت — شغّال دائماً من غير HTTPS.</p>
-                  <div id="voiceSupportNotice" class="inline-alert is-warning hidden" role="status">
-                    <span id="voiceSupportText"></span>
-                  </div>
-                  <form id="voiceCursorForm" class="inline-form">
-                    <button id="voiceCursorMicBtn" type="button" class="btn btn-selected">
-                      <svg class="icon icon-sm" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 1a3 3 0 0 0-3 3v8a3 3 0 0 0 6 0V4a3 3 0 0 0-3-3z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><line x1="12" y1="19" x2="12" y2="23"/><line x1="8" y1="23" x2="16" y2="23"/></svg>
-                      <span id="voiceCursorMicText">ابدأ الإملاء</span>
-                    </button>
-                    <div class="input-group">
-                      <input id="voiceCursorInput" type="text" maxlength="400" class="input-field" dir="auto" placeholder="النص الملتقط يظهر هنا (أو اكتب لإرساله للمؤشر مباشرة)..." />
-                    </div>
-                    <button id="voiceCursorSendBtn" type="submit" class="btn btn-secondary">اكتب عند المؤشر</button>
-                  </form>
-                  <p class="card-sub">محمي ضد النوافذ الحساسة وطرفيات الأوامر والقفل الطارئ</p>
-
-                  <!-- Free fallback that works on HTTP LAN via tablet keyboard voice typing -->
-                  <div class="keyboard-dictation-box">
-                    <div class="collapsible-row">
-                      <div>
-                        <h3 class="card-title">إملاء مباشر بكيبورد التابلت</h3>
-                        <p class="card-sub">مجاني وشغّال 100% على Wi-Fi/HTTP — دوس على مايك كيبورد أندرويد (Gboard) واتكلم، والنص يتبعت فوراً لمكان المؤشر على الكمبيوتر.</p>
-                      </div>
-                      <label class="toggle-row">
-                        <input id="keyboardDictationAutoToggle" class="toggle-input" type="checkbox" checked />
-                        <span class="toggle-track"></span>
-                        <span>بث تلقائي بعد كل جملة</span>
-                      </label>
-                    </div>
-                    <textarea id="keyboardDictationInput" class="textarea-input" rows="3" maxlength="2000" dir="auto" inputmode="text" autocapitalize="sentences" autocomplete="off" placeholder="دوس هنا ثم على مايك كيبورد التابلت (Gboard) واتكلم... يدعم العربي والإنجليزي"></textarea>
-                    <div class="cta-row keyboard-dictation-actions">
-                      <button id="keyboardDictationSendBtn" type="button" class="btn btn-selected">إرسال فوري للمؤشر</button>
-                      <button id="keyboardDictationClearBtn" type="button" class="btn btn-secondary">مسح</button>
-                    </div>
-                    <p id="keyboardDictationStatus" class="card-sub" role="status" aria-live="polite">جاهز — اكتب أو اتكلم بكيبورد التابلت والنص هيتبعت فوراً عند المؤشر.</p>
-                    <p class="card-sub">الإرسال عبر <code class="mono ltr">/api/v1/input</code> مع دعم كامل للعربي والإنجليزي (UTF-16 Unicode) وبدون أي اعتماد على Web Speech API.</p>
-                  </div>
-                </div>
-              </details>
-            </div>
-
-            <div class="stack-col">
-              <div class="card">
-                <div class="card-header">
-                  <div>
-                    <h2 class="card-title">الصوت والوسائط والشاشة</h2>
-                    <p class="card-sub">تحكم سريع من غير ما تقوم من مكانك</p>
-                  </div>
-                </div>
-
-                <div class="media-grid">
-                  <button type="button" class="btn btn-secondary" data-remote="media_prev">
-                    <svg class="icon icon-sm" viewBox="0 0 24 24" aria-hidden="true"><polygon points="19 20 9 12 19 4 19 20"/><line x1="5" y1="19" x2="5" y2="5"/></svg>
-                    <span>السابق</span>
-                  </button>
-                  <button type="button" class="btn btn-selected" data-remote="media_play_pause">
-                    <svg class="icon icon-sm" viewBox="0 0 24 24" aria-hidden="true"><polygon points="5 3 19 12 5 21 5 3"/></svg>
-                    <span>تشغيل / إيقاف</span>
-                  </button>
-                  <button type="button" class="btn btn-secondary" data-remote="media_next">
-                    <svg class="icon icon-sm" viewBox="0 0 24 24" aria-hidden="true"><polygon points="5 4 15 12 5 20 5 4"/><line x1="19" y1="5" x2="19" y2="19"/></svg>
-                    <span>التالي</span>
-                  </button>
-
-                  <button type="button" class="btn btn-secondary" data-remote="volume_down">
-                    <svg class="icon icon-sm" viewBox="0 0 24 24" aria-hidden="true"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/></svg>
-                    <span>وطّي الصوت</span>
-                  </button>
-                  <button type="button" class="btn btn-secondary" data-remote="volume_mute">
-                    <svg class="icon icon-sm" viewBox="0 0 24 24" aria-hidden="true"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><line x1="23" y1="9" x2="17" y2="15"/><line x1="17" y1="9" x2="23" y2="15"/></svg>
-                    <span>اكتم الصوت</span>
-                  </button>
-                  <button type="button" class="btn btn-secondary" data-remote="volume_up">
-                    <svg class="icon icon-sm" viewBox="0 0 24 24" aria-hidden="true"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M19.07 4.93a10 10 0 0 1 0 14.14M15.54 8.46a5 5 0 0 1 0 7.07"/></svg>
-                    <span>علّي الصوت</span>
-                  </button>
-
-                  <button type="button" class="btn btn-selected span-full" data-remote="screen_off">
-                    <svg class="icon icon-sm" viewBox="0 0 24 24" aria-hidden="true"><rect x="2" y="3" width="20" height="14" rx="2"/><line x1="8" y1="21" x2="16" y2="21"/><line x1="12" y1="17" x2="12" y2="21"/></svg>
-                    <span>اطفي الشاشة بس (الجهاز يفضل شغّال)</span>
-                  </button>
-
-                  <button type="button" class="btn btn-secondary span-full" data-remote="ping_sound">
-                    <svg class="icon icon-sm" viewBox="0 0 24 24" aria-hidden="true"><path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/></svg>
-                    <span>ابعت نغمة رنين على الكمبيوتر</span>
-                  </button>
-                </div>
-              </div>
-
-              <!-- Wave 2 & 4B: Jisr Audio Hub (PC -> Tablet) -->
-              <details id="audioRelayCard" class="card collapsible-card">
-                <summary class="collapsible-summary">
-                  <span class="collapsible-heading">
-                    <span class="card-title">بث صوت الكمبيوتر (Audio Hub)</span>
-                    <span class="card-sub">صوت الكمبيوتر لحظياً على التابلت مع ضغط IMA-ADPCM 4:1 وتقليل التقطيع</span>
-                  </span>
-                  <span class="collapsible-summary-tools">
-                    <span id="audioEngineBadge" class="badge mono">READY</span>
-                    <span id="audioLatencyBadge" class="badge badge-accent mono">-- ms</span>
-                    <span class="collapsible-chevron" aria-hidden="true"><svg class="icon" viewBox="0 0 24 24"><polyline points="6 9 12 15 18 9"/></svg></span>
-                  </span>
-                </summary>
-                <div class="collapsible-body">
-
-                <div id="audioInsecureNotice" class="banner hidden" role="status">
-                  <div>
-                    <h3 class="banner-title">وضع التوافق شغّال تلقائياً</h3>
-                    <p class="banner-text">الربط عبر USB (<span class="mono ltr">127.0.0.1</span>) أو HTTPS/TLS بيفعّل وضع <span class="mono">AudioWorklet</span> بأقل تأخير ممكن.</p>
-                  </div>
-                </div>
-
-                <div class="audio-option-row">
-                  <label class="field-label">
-                    <span>مصدر التقاط الصوت (Windows Output)</span>
-                    <div class="inline-form">
-                      <select id="audioDeviceSelect" class="select-input">
-                        <option value="">الافتراضي للنظام (System Default)</option>
-                      </select>
-                      <button id="audioDevicesRefreshBtn" type="button" class="btn btn-secondary btn-compact">تحديث</button>
-                    </div>
-                  </label>
-                </div>
-
-                <div class="dual-grid" style="margin-block-start: 12px;">
-                  <div class="audio-option-row" style="margin-block-start: 0;">
-                    <span class="card-sub">ترميز البث</span>
-                    <div class="segmented-control" role="tablist" aria-label="ترميز البث">
-                      <button type="button" class="seg-btn active" data-audio-codec="pcm">PCM (USB)</button>
-                      <button type="button" class="seg-btn" data-audio-codec="adpcm">ADPCM 4:1 (Wi-Fi)</button>
-                    </div>
-                  </div>
-                  <div class="audio-option-row" style="margin-block-start: 0;">
-                    <span class="card-sub">حساسية التأخير</span>
-                    <div class="segmented-control" role="tablist" aria-label="حساسية التأخير">
-                      <button type="button" class="seg-btn" data-audio-preset="low">Low</button>
-                      <button type="button" class="seg-btn active" data-audio-preset="balanced">Balanced</button>
-                      <button type="button" class="seg-btn" data-audio-preset="stable">Stable</button>
-                    </div>
-                  </div>
-                </div>
-
-                <div class="audio-option-row">
-                  <span class="card-sub">سماعة الكمبيوتر أثناء البث (تعود تلقائياً عند الإيقاف)</span>
-                  <div class="segmented-control" role="tablist" aria-label="وضع سماعة الكمبيوتر">
-                    <button type="button" class="seg-btn active" data-speaker-mode="keep">احتفاظ بالصوت</button>
-                    <button type="button" class="seg-btn" data-speaker-mode="dim_1_percent">خفض لـ 1%</button>
-                    <button type="button" class="seg-btn" data-speaker-mode="mute">كتم كامل</button>
-                  </div>
-                </div>
-
-                <div class="audio-controls-grid">
-                  <button id="audioRelayToggleBtn" type="button" class="btn btn-selected">
-                    <svg class="icon icon-sm" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 18v-6a9 9 0 0 1 18 0v6"/><path d="M21 19a2 2 0 0 1-2 2h-1a2 2 0 0 1-2-2v-3a2 2 0 0 1 2-2h3zM3 19a2 2 0 0 0 2 2h1a2 2 0 0 0 2-2v-3a2 2 0 0 0-2-2H3z"/></svg>
-                    <span id="audioRelayBtnText">تشغيل بث الصوت</span>
-                  </button>
-
-                  <label class="toggle-row">
-                    <input id="audioAutoDimToggle" class="toggle-input" type="checkbox" />
-                    <span class="toggle-track"></span>
-                    <span>تخفيض تلقائي 1%</span>
-                  </label>
-                </div>
-
-                <p id="audioBackgroundTip" class="audio-bg-tip" role="note">
-                  <svg class="icon icon-sm" viewBox="0 0 24 24" aria-hidden="true"><rect x="6" y="2" width="12" height="20" rx="2"/><line x1="11" y1="18" x2="13" y2="18"/></svg>
-                  <span>لاستمرار الصوت في الخلفية على أندرويد: اضبط بطارية Chrome على غير مقيّد (Unrestricted)</span>
-                </p>
-
-                <div class="audio-hud-grid">
-                  <div class="audio-hud-stat">
-                    <span>معدل النقل</span>
-                    <strong id="audioBitrateVal" class="mono">0.0 KB/s</strong>
-                  </div>
-                  <div class="audio-hud-stat">
-                    <span>التخزين المؤقت</span>
-                    <strong id="audioWorkletBufVal" class="mono">-- ms</strong>
-                  </div>
-                  <div class="audio-hud-stat">
-                    <span>إطارات متجاوزة</span>
-                    <strong id="audioDroppedVal" class="mono">0</strong>
-                  </div>
-                </div>
-
-                <div class="vu-meter-wrap">
-                  <div class="sidebar-status-row">
-                    <span>مستوى الإشارة (VU)</span>
-                    <strong id="audioVuPct" class="mono">0%</strong>
-                  </div>
-                  <div class="vu-meter-track">
-                    <div id="audioVuFill" class="vu-meter-fill"></div>
-                  </div>
-                </div>
-
-                <div class="audio-gain-row">
-                  <label class="field-label" style="width: 100%;">
-                    <div class="sidebar-status-row">
-                      <span>تقوية الصوت (Gain)</span>
-                      <strong id="audioGainVal" class="mono">100%</strong>
-                    </div>
-                    <input id="audioGainRange" type="range" min="100" max="150" step="5" value="100" aria-label="تقوية مستوى الصوت" />
-                  </label>
-                </div>
-                </div>
-              </details>
-
-              <!-- Wave 4B: Tablet Mic Uplink (Zero-Ghost-Mic Virtual Mic) -->
-              <details id="micUplinkCard" class="card collapsible-card">
-                <summary class="collapsible-summary">
-                  <span class="collapsible-heading">
-                    <span class="card-title">مايك التابلت الافتراضي (Mic Uplink)</span>
-                    <span class="card-sub">حوّل مايك التابلت لمايك للكمبيوتر عبر VB-Cable — يبدأ مقفول دائماً</span>
-                  </span>
-                  <span class="collapsible-summary-tools">
-                    <span id="micLiveBadge" class="badge mono">OFF</span>
-                    <span class="collapsible-chevron" aria-hidden="true"><svg class="icon" viewBox="0 0 24 24"><polyline points="6 9 12 15 18 9"/></svg></span>
-                  </span>
-                </summary>
-                <div class="collapsible-body">
-
-                <div id="micVirtualNotice" class="banner hidden" role="status">
-                  <div>
-                    <h3 class="banner-title">لم يتم اكتشاف كابل صوت افتراضي (VB-Cable)</h3>
-                    <p class="banner-text">لاستخدام التابلت كمايك في Discord/Zoom، ثبّت برنامج <strong>VB-Audio Virtual Cable</strong> المجاني ثم اختر <code class="mono ltr">CABLE Input</code> هنا و <code class="mono ltr">CABLE Output</code> في إعدادات الصوت.</p>
-                  </div>
-                </div>
-
-                <div id="micInsecureNotice" class="banner is-danger hidden" role="alert">
-                  <div>
-                    <h3 class="banner-title">الميكروفون يتطلب اتصالاً آمناً (Secure Context)</h3>
-                    <p class="banner-text">افتح جِسر عبر USB (<code class="mono ltr">http://127.0.0.1:8765</code>) أو فعّل <span class="mono">HTTPS/TLS</span> لتمكين وصول المتصفح للمايك.</p>
-                  </div>
-                </div>
-
-                <div id="micLoopGuardNotice" class="banner is-danger hidden" role="alert">
-                  <div>
-                    <h3 class="banner-title">حماية حلقة الصدى (Feedback Loop Guard)</h3>
-                    <p id="micLoopGuardText" class="banner-text"></p>
-                  </div>
-                </div>
-
-                <div class="dual-grid">
-                  <label class="field-label">
-                    <span>جهاز الإخراج على الكمبيوتر</span>
-                    <select id="micDeviceSelect" class="select-input">
-                      <option value="">تلقائي (VB-Cable / الافتراضي)</option>
-                    </select>
-                  </label>
-                  <label class="field-label">
-                    <span>معدل العينة (Sample Rate)</span>
-                    <select id="micRateSelect" class="select-input mono ltr">
-                      <option value="16000">16000 Hz (أقل استهلاك)</option>
-                      <option value="24000">24000 Hz (متوازن)</option>
-                      <option value="48000" selected>48000 Hz (نقاء عالي)</option>
-                    </select>
-                  </label>
-                </div>
-
-                <div class="dual-grid" style="margin-block-start: 12px;">
-                  <div class="audio-gain-row" style="margin-block-start: 0;">
-                    <label class="field-label" style="width: 100%;">
-                      <div class="sidebar-status-row">
-                        <span>تضخيم المايك (Gain)</span>
-                        <strong id="micGainVal" class="mono">1.0x</strong>
-                      </div>
-                      <input id="micGainRange" type="range" min="0.5" max="3.0" step="0.1" value="1.0" aria-label="تضخيم صوت المايك" />
-                    </label>
-                  </div>
-                  <div class="audio-gain-row" style="margin-block-start: 0;">
-                    <label class="field-label" style="width: 100%;">
-                      <div class="sidebar-status-row">
-                        <span>عازل الضوضاء (Noise Gate)</span>
-                        <strong id="micGateVal" class="mono">1.5%</strong>
-                      </div>
-                      <input id="micGateRange" type="range" min="0" max="25" step="0.5" value="1.5" aria-label="عتبة عازل الضوضاء" />
-                    </label>
-                  </div>
-                </div>
-
-                <div class="vu-meter-wrap">
-                  <div class="sidebar-status-row">
-                    <span>مستوى إدخال المايك (Zero-Ghost-Mic VU)</span>
-                    <strong id="micVuPct" class="mono">0%</strong>
-                  </div>
-                  <div class="vu-meter-track">
-                    <div id="micVuFill" class="vu-meter-fill is-mic"></div>
-                  </div>
-                </div>
-
-                <div class="mic-controls-row">
-                  <button id="micPttBtn" type="button" class="btn btn-primary btn-ptt">اضغط مطولاً للتحدث (PTT)</button>
-                  <button id="micLiveToggleBtn" type="button" class="btn btn-selected">تشغيل البث المباشر (Live)</button>
-                  <button id="micMuteBtn" type="button" class="btn btn-secondary">كتم فوري (Mute)</button>
-                  <button id="micSelfTestBtn" type="button" class="btn btn-secondary">فحص ذاتي للمايك</button>
-                </div>
-                <p id="micSelfTestResult" class="card-sub" style="margin-block-start: 10px;">الحالة: المايك مقفول ولا يسجل أي صوت (Zero-Ghost-Mic).</p>
-                </div>
-              </details>
             </div>
           </div>
         </section>
 
         <!-- ==================== VIEW 3: STREAM DECK & SCENES ==================== -->
-        <section id="view-deck" role="tabpanel" aria-labelledby="nav-deck" class="view-panel hidden">
+        <section id="view-deck" role="tabpanel" aria-labelledby="nav-deck" class="view-panel">
+
+          <div class="transport">
+            <button id="nav-overview" type="button" class="btn btn-secondary" aria-controls="view-overview" data-view="overview">
+              <svg class="icon nav-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2v10"/><path d="M18.4 6.6a9 9 0 1 1-12.77.04"/></svg>
+              <span class="nav-item-text">الطاقة</span>
+            </button>
+            <button type="button" class="btn btn-secondary" data-remote="media_prev">
+              <svg class="icon icon-sm" viewBox="0 0 24 24" aria-hidden="true"><polygon points="19 20 9 12 19 4 19 20"/><line x1="5" y1="19" x2="5" y2="5"/></svg>
+              <span>السابق</span>
+            </button>
+            <button type="button" class="btn btn-selected" data-remote="media_play_pause">
+              <svg class="icon icon-sm" viewBox="0 0 24 24" aria-hidden="true"><polygon points="5 3 19 12 5 21 5 3"/></svg>
+              <span>تشغيل / إيقاف</span>
+            </button>
+            <button type="button" class="btn btn-secondary" data-remote="media_next">
+              <svg class="icon icon-sm" viewBox="0 0 24 24" aria-hidden="true"><polygon points="5 4 15 12 5 20 5 4"/><line x1="19" y1="5" x2="19" y2="19"/></svg>
+              <span>التالي</span>
+            </button>
+
+            <button type="button" class="btn btn-secondary" data-remote="volume_down">
+              <svg class="icon icon-sm" viewBox="0 0 24 24" aria-hidden="true"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/></svg>
+              <span>خفض</span>
+            </button>
+            <button type="button" class="btn btn-secondary" data-remote="volume_mute">
+              <svg class="icon icon-sm" viewBox="0 0 24 24" aria-hidden="true"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><line x1="23" y1="9" x2="17" y2="15"/><line x1="17" y1="9" x2="23" y2="15"/></svg>
+              <span>كتم</span>
+            </button>
+            <button type="button" class="btn btn-secondary" data-remote="volume_up">
+              <svg class="icon icon-sm" viewBox="0 0 24 24" aria-hidden="true"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M19.07 4.93a10 10 0 0 1 0 14.14M15.54 8.46a5 5 0 0 1 0 7.07"/></svg>
+              <span>رفع</span>
+            </button>
+
+            <button type="button" class="btn btn-secondary" data-remote="screen_off">
+              <svg class="icon icon-sm" viewBox="0 0 24 24" aria-hidden="true"><rect x="2" y="3" width="20" height="14" rx="2"/><line x1="8" y1="21" x2="16" y2="21"/><line x1="12" y1="17" x2="12" y2="21"/></svg>
+              <span>إطفاء الشاشة</span>
+            </button>
+
+            <button type="button" class="btn btn-secondary" data-remote="ping_sound">
+              <svg class="icon icon-sm" viewBox="0 0 24 24" aria-hidden="true"><path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/></svg>
+              <span>رنين</span>
+            </button>
+          </div>
           <div class="card deck-toolbar-card">
             <div class="deck-pages-bar">
               <div id="deckPageTabs" class="segmented-control" role="tablist" aria-label="صفحات لوحة الاختصارات"></div>
@@ -1036,13 +986,13 @@
             </div>
             <div id="deckCategoryFilters" class="deck-filters" role="group" aria-label="فلترة أزرار لوحة الاختصارات حسب الفئة">
               <button type="button" class="deck-filter-btn active" data-deck-category="all" aria-pressed="true">الكل</button>
-              <button type="button" class="deck-filter-btn" data-deck-category="system" aria-pressed="false">النوافذ والنظام</button>
-              <button type="button" class="deck-filter-btn" data-deck-category="study" aria-pressed="false">الدراسة والتصفح</button>
-              <button type="button" class="deck-filter-btn" data-deck-category="media" aria-pressed="false">الميديا والشاشة</button>
+              <button type="button" class="deck-filter-btn" data-deck-category="system" aria-pressed="false">النظام</button>
+              <button type="button" class="deck-filter-btn" data-deck-category="study" aria-pressed="false">الدراسة</button>
+              <button type="button" class="deck-filter-btn" data-deck-category="media" aria-pressed="false">الوسائط</button>
             </div>
           </div>
 
-          <div id="deckGrid" class="deck-grid"></div>
+          <div id="deckGrid" class="deck-grid"><p role="status">جارٍ تحميل الاختصارات…</p></div>
 
           <!-- Inline Visual Stream Deck Editor -->
           <div id="deckEditorPanel" class="card hidden">
@@ -1057,6 +1007,48 @@
               </div>
             </div>
             <div id="deckEditorList" class="stack-col"></div>
+          </div>
+          <!-- Preset scenes -->
+          <div class="shortcuts-row" aria-label="اختصارات سريعة">
+            <button type="button" class="shortcut-card" data-macro="cinema_sleep">
+              <span class="icon-box-40 tint-yellow">
+                <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>
+              </span>
+              <span class="shortcut-meta">
+                <span class="shortcut-title">نوم سينمائي</span>
+                <span class="shortcut-desc">وطّي الصوت واطفي الشاشة واقفل بعد 30د</span>
+              </span>
+            </button>
+
+            <button type="button" class="shortcut-card" data-macro="night_render">
+              <span class="icon-box-40 tint-blue">
+                <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="4" width="16" height="16" rx="2"/><rect x="9" y="9" width="6" height="6"/><line x1="9" y1="1" x2="9" y2="4"/><line x1="15" y1="1" x2="15" y2="4"/><line x1="9" y1="20" x2="9" y2="23"/><line x1="15" y1="20" x2="15" y2="23"/></svg>
+              </span>
+              <span class="shortcut-meta">
+                <span class="shortcut-title">حارس الرندر الليلي</span>
+                <span class="shortcut-desc">اقفل أول ما المعالج يهدى تحت 12%</span>
+              </span>
+            </button>
+
+            <button type="button" class="shortcut-card" data-macro="instant_privacy">
+              <span class="icon-box-40 tint-teal">
+                <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
+              </span>
+              <span class="shortcut-meta">
+                <span class="shortcut-title">خصوصية فورية</span>
+                <span class="shortcut-desc">اكتم الصوت واقفل الجهاز والشاشة فوراً</span>
+              </span>
+            </button>
+
+            <button type="button" class="shortcut-card" data-macro="deep_focus">
+              <span class="icon-box-40 tint-neutral">
+                <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg>
+              </span>
+              <span class="shortcut-meta">
+                <span class="shortcut-title">تركيز ويقظة</span>
+                <span class="shortcut-desc">امنع السكون وقت الشغل أو التحميل</span>
+              </span>
+            </button>
           </div>
         </section>
 
@@ -1112,11 +1104,11 @@
                   <form id="openUrlForm" class="inline-form">
                     <div class="input-group">
                       <svg class="icon icon-sm input-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/></svg>
-                      <input id="openUrlInput" type="text" class="input-field ltr" placeholder="https://... أو نص سريع لإرساله عبر Share Drop" required />
+                      <input id="openUrlInput" dir="ltr" type="text" class="input-field ltr" placeholder="https://... أو نص سريع لإرساله عبر Share Drop" required />
                     </div>
                     <button id="openUrlBtn" type="submit" class="btn btn-selected">إرسال / فتح على PC</button>
                   </form>
-                  <p class="card-sub">نقطة ربط MacroDroid المباشرة: <code class="mono ltr">POST /api/continuity/share-drop</code></p>
+                  <p class="card-sub">نقطة ربط MacroDroid المباشرة: <code dir="ltr" class="mono ltr">POST /api/continuity/share-drop</code></p>
                 </div>
               </details>
             </div>
@@ -1144,9 +1136,6 @@
                   <button id="scratchpadReloadBtn" type="button" class="btn btn-secondary">تحديث من الجهاز</button>
                 </div>
               </div>
-            </div>
-          </div>
-
           <!-- Wave 2: Streaming File Cage (Jisr_Drops + Jisr_Send) -->
           <details id="filesCard" class="card collapsible-card">
             <summary class="collapsible-summary">
@@ -1210,6 +1199,8 @@
             </div>
             </div>
           </details>
+            </div>
+          </div>
         </section>
 
         <!-- ==================== VIEW 5: MONITOR, PROCESSES & POMODORO ==================== -->
@@ -1253,6 +1244,61 @@
             </div>
           </div>
 
+              <details open class="card collapsible-card">
+                <summary class="collapsible-summary">
+                  <span class="collapsible-heading">
+                    <span class="card-title">حالة الجهاز السريعة</span>
+                    <span class="card-sub">خمول: <strong id="overviewIdleVal" class="mono">0</strong> ث</span>
+                  </span>
+                  <span class="collapsible-chevron" aria-hidden="true"><svg class="icon" viewBox="0 0 24 24"><polyline points="6 9 12 15 18 9"/></svg></span>
+                </summary>
+                <div class="collapsible-body">
+                  <div class="spark-box">
+                    <div class="spark-legend">
+                      <span><i class="legend-dot dot-cpu"></i>المعالج <strong id="overviewCpuVal" class="mono">0%</strong></span>
+                      <span><i class="legend-dot dot-ram"></i>الذاكرة <strong id="overviewRamVal" class="mono">0%</strong></span>
+                      <span>التشغيل <strong id="overviewUptimeVal" class="mono">--:--:--</strong></span>
+                    </div>
+                    <svg class="spark-svg" viewBox="0 0 360 84" preserveAspectRatio="none" aria-label="رسم بياني سريع للمعالج والذاكرة">
+                      <path id="overviewRamLine" class="spark-line-ram" fill="none" stroke-width="2" stroke-dasharray="4 3" d="" />
+                      <path id="overviewCpuLine" class="spark-line-cpu" fill="none" stroke-width="2.4" d="" />
+                    </svg>
+                  </div>
+                  <div class="cta-row">
+                    <button id="exportTelemetryCsvBtn" type="button" class="btn btn-secondary">تصدير CSV (Excel)</button>
+                    <button id="exportTelemetryJsonBtn" type="button" class="btn btn-secondary">تصدير JSON</button>
+                  </div>
+                </div>
+              </details>
+          <section id="systemReadinessCard" class="card" aria-labelledby="systemReadinessTitle">
+            <div class="card-header">
+              <div>
+                <h2 id="systemReadinessTitle" class="card-title">جاهزية النظام</h2>
+                <p class="card-sub">فحص الاتصال والمايك والمساعد الذكي على الجهاز ده</p>
+              </div>
+              <button id="readinessRefreshBtn" type="button" class="btn btn-secondary btn-compact">إعادة الفحص</button>
+            </div>
+            <div class="stack-col" aria-live="polite">
+              <div>
+                <span id="readinessConnectionBadge" class="badge">جاري الفحص</span>
+                <p id="readinessConnectionDetail" class="card-sub">بنراجع أمان الاتصال للمايك والإملاء الصوتي.</p>
+              </div>
+              <div>
+                <span id="readinessMicBadge" class="badge">جاري الفحص</span>
+                <p id="readinessMicDetail" class="card-sub">بنبحث عن تعريف VB-Cable.</p>
+                <p id="readinessMicSteps" class="inline-alert is-warning hidden" role="note">لتثبيته مجانًا: نزّل VB-CABLE من موقع VB-Audio الرسمي، شغّل Setup كمسؤول، ثبّت التعريف ثم أعد تشغيل ويندوز وتأكد من ظهور CABLE Input.</p>
+              </div>
+              <div>
+                <span id="readinessAiBadge" class="badge">جاري الفحص</span>
+                <p id="readinessAiDetail" class="card-sub">بنراجع إعدادات المساعد والاحتياطي.</p>
+              </div>
+              <p id="readinessRuntimeDetail" class="card-sub mono"></p>
+              <div class="inline-form">
+                <button id="copyReadinessUsbBtn" type="button" class="btn btn-secondary">نسخ أمر USB</button>
+                <button id="copyReadinessFirewallBtn" type="button" class="btn btn-secondary">نسخ أمر الفايروول للشبكة الخاصة</button>
+              </div>
+            </div>
+          </section>
           <div class="workspace-grid">
             <div class="stack-col">
               <div class="card">
@@ -1364,6 +1410,34 @@
               </details>
             </div>
           </div>
+          <!-- Reports & History -->
+          <div class="card">
+            <div class="card-header">
+              <div>
+                <h2 class="card-title">تقارير صحة الجهاز</h2>
+                <p class="card-sub">تصدير فوري لملخص الأداء والطاقة بصيغة A4</p>
+              </div>
+              <div class="cta-row">
+                <a href="/api/v1/reports/html" target="_blank" rel="noopener" class="btn btn-secondary">معاينة التقرير (A4)</a>
+                <button id="downloadAiPdfBtn" type="button" class="btn btn-selected">تقرير PDF بالذكاء</button>
+                <button id="downloadPdfBtn" type="button" class="btn btn-primary">تحميل التقرير PDF</button>
+              </div>
+            </div>
+          </div>
+
+          <details class="card collapsible-card">
+            <summary class="collapsible-summary">
+              <span class="collapsible-heading">
+                <span class="card-title">سجل العمليات</span>
+                <span class="card-sub">آخر الأوامر والأحداث المسجلة</span>
+              </span>
+              <span class="collapsible-chevron" aria-hidden="true"><svg class="icon" viewBox="0 0 24 24"><polyline points="6 9 12 15 18 9"/></svg></span>
+            </summary>
+            <div class="collapsible-body">
+              <div id="historyContainer"></div>
+            </div>
+          </details>
+
         </section>
 
         <!-- ==================== VIEW 6: REPORTS, PAIRING & DEVICES ==================== -->
@@ -1374,10 +1448,9 @@
               <div id="localConsoleCard" class="card">
                 <div class="card-header">
                   <div>
-                    <h2 class="card-title">ربط الأجهزة والشبكة</h2>
-                    <p class="card-sub">الإعدادات دي متاحة بس من شاشة الكمبيوتر الأساسية</p>
+                    <h2 class="card-title">ربط الهاتف بالكمبيوتر</h2>
+                    <p class="card-sub">وصّل الهاتف والكمبيوتر بنفس شبكة Wi-Fi الموثوقة وفعّل الشبكة المحلية أدناه، أو استخدم USB مع <bdi dir="ltr" class="mono">adb reverse</bdi>.</p>
                   </div>
-                  <button id="panicLockBtn" type="button" class="btn btn-danger-outline btn-compact">قفل طوارئ فوري</button>
                 </div>
 
                 <div class="options-split">
@@ -1393,10 +1466,11 @@
                   </label>
                 </div>
 
+                <p class="card-sub">امسح رمز QR بالهاتف أو افتح رابط جِسر في متصفح الهاتف وأدخل رمز الإقران قبل انتهاء العدّاد.</p>
                 <div class="qr-grid">
                   <div class="qr-paper">
                     <img id="qrImage" src="" alt="كود QR لربط جهاز جديد" width="190" height="190" />
-                    <span class="qr-caption">امسح الكود بكاميرا التابلت</span>
+                    <span class="qr-caption">امسح الكود بكاميرا الهاتف</span>
                   </div>
 
                   <div class="stack-col">
@@ -1407,12 +1481,12 @@
                     </div>
                     <div class="pair-meta-box">
                       <span class="card-sub">رابط الشبكة</span>
-                      <code id="lanUrlText" class="pair-code-val mono ltr">--</code>
+                      <code dir="ltr" id="lanUrlText" class="pair-code-val mono ltr">--</code>
                       <button id="copyLanUrlBtn" type="button" class="btn btn-secondary btn-compact">نسخ</button>
                     </div>
                     <div class="pair-meta-box">
                       <span class="card-sub">رمز الإقران</span>
-                      <code id="pairCodeText" class="pair-code-val mono ltr">------</code>
+                      <code dir="ltr" id="pairCodeText" class="pair-code-val mono ltr">------</code>
                       <button id="copyPairCodeBtn" type="button" class="btn btn-secondary btn-compact">نسخ</button>
                     </div>
                   </div>
@@ -1487,53 +1561,26 @@
                   <div class="stack-col" style="gap: 4px; width: 100%;">
                     <span class="card-sub">بيانات دخول الجلسة المؤقتة (في الذاكرة بس)</span>
                     <div class="sidebar-status-row">
-                      <span>المستخدم: <code id="netBridgeUser" class="pair-code-val mono ltr">jisr</code></span>
+                      <span>المستخدم: <code dir="ltr" id="netBridgeUser" class="pair-code-val mono ltr">jisr</code></span>
                       <button id="copyNbUserBtn" type="button" class="btn btn-secondary btn-compact">نسخ</button>
                     </div>
                     <div class="sidebar-status-row">
-                      <span>كلمة المرور: <code id="netBridgePass" class="pair-code-val mono ltr">----</code></span>
+                      <span>كلمة المرور: <code dir="ltr" id="netBridgePass" class="pair-code-val mono ltr">----</code></span>
                       <button id="copyNbPassBtn" type="button" class="btn btn-secondary btn-compact">نسخ</button>
                     </div>
                   </div>
                 </div>
 
                 <div class="nb-guide-box">
-                  <p class="card-sub"><strong>توصيل Android بالـ USB (الأسرع والأأمن):</strong> نفّذ الأمر ده على الكمبيوتر وبعدين حط البروكسي على الموبايل <code class="mono ltr">127.0.0.1:8766</code>:</p>
+                  <p class="card-sub"><strong>توصيل Android بالـ USB (الأسرع والأأمن):</strong> نفّذ الأمر ده على الكمبيوتر وبعدين حط البروكسي على الموبايل <code dir="ltr" class="mono ltr">127.0.0.1:8766</code>:</p>
                   <div class="cmd-preview-bar" style="margin-block: 8px 0;">
-                    <code id="adbReverseCmd" class="cmd-preview-code mono ltr">adb reverse tcp:8766 tcp:8766</code>
+                    <code dir="ltr" id="adbReverseCmd" class="cmd-preview-code mono ltr">adb reverse tcp:8766 tcp:8766</code>
                     <button id="copyAdbCmdBtn" type="button" class="btn btn-secondary btn-compact">نسخ</button>
                   </div>
                 </div>
                 </div>
               </details>
 
-              <!-- Reports & History -->
-              <div class="card">
-                <div class="card-header">
-                  <div>
-                    <h2 class="card-title">تقارير صحة الجهاز</h2>
-                    <p class="card-sub">تصدير فوري لملخص الأداء والطاقة بصيغة A4</p>
-                  </div>
-                  <div class="cta-row">
-                    <a href="/api/v1/reports/html" target="_blank" rel="noopener" class="btn btn-secondary">معاينة التقرير (A4)</a>
-                    <button id="downloadAiPdfBtn" type="button" class="btn btn-selected">تقرير PDF بالذكاء</button>
-                    <button id="downloadPdfBtn" type="button" class="btn btn-primary">تحميل التقرير PDF</button>
-                  </div>
-                </div>
-              </div>
-
-              <details class="card collapsible-card">
-                <summary class="collapsible-summary">
-                  <span class="collapsible-heading">
-                    <span class="card-title">سجل العمليات</span>
-                    <span class="card-sub">آخر الأوامر والأحداث المسجلة</span>
-                  </span>
-                  <span class="collapsible-chevron" aria-hidden="true"><svg class="icon" viewBox="0 0 24 24"><polyline points="6 9 12 15 18 9"/></svg></span>
-                </summary>
-                <div class="collapsible-body">
-                  <div id="historyContainer"></div>
-                </div>
-              </details>
             </div>
           </div>
         </section>
@@ -1541,31 +1588,31 @@
     </div>
   </div>
 
-  <!-- Mobile Bottom Navigation (< 768px) -->
+  <!-- Portrait and phone navigation -->
   <nav class="mobile-nav" role="tablist" aria-label="التنقل السريع للموبايل">
-    <button type="button" class="mobile-nav-btn active" data-view="overview">
-      <svg class="icon icon-sm" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2v10"/><path d="M18.4 6.6a9 9 0 1 1-12.77.04"/></svg>
-      <span>الطاقة</span>
-    </button>
-    <button type="button" class="mobile-nav-btn" data-view="remote">
-      <svg class="icon icon-sm" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="3"/><line x1="3" y1="14" x2="21" y2="14"/></svg>
-      <span>اللمس</span>
-    </button>
-    <button type="button" class="mobile-nav-btn" data-view="deck">
+    <button type="button" class="mobile-nav-btn" role="tab" aria-selected="true" aria-controls="view-deck" data-view="deck">
       <svg class="icon icon-sm" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg>
-      <span>الاختصارات</span>
+      <span>التحكم</span>
     </button>
-    <button type="button" class="mobile-nav-btn" data-view="continuity">
+    <button type="button" class="mobile-nav-btn" role="tab" aria-selected="false" aria-controls="view-remote" data-view="remote">
+      <svg class="icon icon-sm" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="3"/><line x1="3" y1="14" x2="21" y2="14"/></svg>
+      <span>الصوت</span>
+    </button>
+    <button type="button" class="mobile-nav-btn" role="tab" aria-selected="false" aria-controls="view-ai" data-view="ai">
+      <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M10 3Q10 12 1 12Q10 12 10 21Q10 12 19 12Q10 12 10 3ZM19 2v6m-3-3h6"/></svg>
+      <span class="nav-item-text">المساعد</span>
+    </button>
+    <button type="button" class="mobile-nav-btn" role="tab" aria-selected="false" aria-controls="view-continuity" data-view="continuity">
       <svg class="icon icon-sm" viewBox="0 0 24 24" aria-hidden="true"><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"/><rect x="8" y="2" width="8" height="4" rx="1"/></svg>
-      <span>المفكرة</span>
+      <span>الملفات</span>
     </button>
-    <button type="button" class="mobile-nav-btn" data-view="monitor">
+    <button type="button" class="mobile-nav-btn" role="tab" aria-selected="false" aria-controls="view-monitor" data-view="monitor">
       <svg class="icon icon-sm" viewBox="0 0 24 24" aria-hidden="true"><polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/></svg>
-      <span>المراقبة</span>
+      <span>النظام</span>
     </button>
-    <button type="button" class="mobile-nav-btn" data-view="devices">
-      <svg class="icon icon-sm" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
-      <span>الأجهزة</span>
+    <button id="phone-mobile" type="button" class="mobile-nav-btn" role="tab" aria-selected="false" aria-controls="view-devices" data-view="devices" aria-label="ربط الهاتف بالكمبيوتر">
+      <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="2" width="14" height="20" rx="3"/><path d="M9 10h6m-3-3v6m-1 5h2"/></svg>
+      <span>الربط</span>
     </button>
   </nav>
 

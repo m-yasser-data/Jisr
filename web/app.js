@@ -5,28 +5,29 @@
   const WORKLET_URL = `/audio-worklet.js?v=${encodeURIComponent(APP_VERSION)}`;
   const RING_CIRCUMFERENCE = 2 * Math.PI * 92; // 578.05
   const VIEW_META = {
+    ai: { title: "المساعد الذكي", subtitle: "الأوامر والمحادثة" },
     overview: {
       title: "النظرة العامة والطاقة",
       subtitle: "تحكم سريع في طاقة الكمبيوتر، المؤقت، ووضع اليقظة",
     },
     remote: {
-      title: "اللمس والوسائط",
+      title: "الصوت واللمس",
       subtitle: "لوحة لمس مباشرة، كتابة عربي وإنجليزي، وتحكم في الصوت والشاشة",
     },
     deck: {
-      title: "لوحة الاختصارات",
+      title: "التحكم السريع",
       subtitle: "أزرار سريعة موزّعة على النوافذ والنظام والدراسة والميديا — فلترة فورية بضغطة",
     },
     continuity: {
-      title: "الاستمرارية والمفكرة",
+      title: "الملفات والاستمرارية",
       subtitle: "مزامنة الحافظة، فتح الروابط، ومفكرة Markdown مشتركة",
     },
     monitor: {
-      title: "المراقبة والتركيز",
+      title: "النظام والتشخيص",
       subtitle: "أداء المعالج والذاكرة لحظة بلحظة، العمليات، ومؤقت البومودورو",
     },
     devices: {
-      title: "التقارير والأجهزة",
+      title: "الربط والأمان",
       subtitle: "ربط التابلت بـ QR، إدارة الأجهزة الموثوقة، وسجل العمليات والتقارير",
     },
   };
@@ -65,7 +66,7 @@
   };
 
   const state = {
-    view: "overview",
+    view: "deck",
     action: "shutdown",
     mode: "duration",
     authorized: false,
@@ -501,7 +502,7 @@
     localStorage.setItem("jisr_theme", normalized);
     const metaTheme = document.querySelector('meta[name="theme-color"]');
     if (metaTheme) {
-      metaTheme.setAttribute("content", normalized === "light" ? "#F4F6F9" : "#0B0E14");
+      metaTheme.setAttribute("content", normalized === "light" ? "#F5F7FB" : "#06080D");
     }
   }
 
@@ -538,6 +539,7 @@
 
     if (res.status === 401) {
       state.authorized = false;
+      clearPrivateUi();
       if (!options.skipAuthModal) {
         els.pairOverlay.classList.remove("hidden");
       }
@@ -563,7 +565,29 @@
   let audioPlayer = null;
   let micUplink = null;
 
+  function updateConnection(online) {
+    const pill = $("connectionPill");
+    const loopback = ["localhost", "127.0.0.1", "[::1]"].includes(location.hostname);
+    const label = !online ? "مفصول" : state.isLocalConsole ? "محلي" : loopback ? "USB" : "LAN";
+    if (pill.textContent !== label) pill.textContent = label;
+    pill.classList.toggle("connected", online);
+    els.panicLockBtn.disabled = !state.isLocalConsole;
+    els.panicLockBtn.title = state.isLocalConsole ? "قفل طارئ فوري" : "القفل من الكمبيوتر فقط";
+  }
+
+  function clearPrivateUi() {
+    $("providersDialog").close();
+    els.aiProviderKey.value = "";
+    $("chatHistory").replaceChildren();
+    $("chatWelcome").hidden = false;
+    els.aiReplyText.textContent = "";
+    els.aiReplyBox.classList.add("hidden");
+    els.aiPromptInput.value = "";
+    updateConnection(false);
+  }
+
   function showPanicOverlay() {
+    clearPrivateUi();
     clearDownloadFeedback();
     els.fileUploadProgressWrap.classList.add("hidden");
     els.panicOverlay.classList.remove("hidden");
@@ -610,11 +634,12 @@
   }
 
   // =========================================================================
-  // View Navigation (6 Base Views)
+  // View navigation
   // =========================================================================
 
   function switchView(viewId) {
     if (!VIEW_META[viewId]) viewId = "overview";
+    if (viewId !== state.view) window.scrollTo(0, 0);
     state.view = viewId;
 
     document.querySelectorAll("[data-view]").forEach((btn) => {
@@ -633,7 +658,9 @@
     els.activeViewTitle.textContent = VIEW_META[viewId].title;
     els.activeViewSubtitle.textContent = VIEW_META[viewId].subtitle;
 
-    if (viewId === "remote") {
+    if (viewId === "ai") {
+      scrollChat();
+    } else if (viewId === "remote") {
       ensureInputWs();
       refreshAudioDevices();
       refreshAudioStatus();
@@ -1834,6 +1861,9 @@
       }
       renderDeck();
     } catch (err) {
+      if (!els.deckGrid.children.length || els.deckGrid.firstElementChild.matches("[role=status]")) {
+        els.deckGrid.textContent = "تعذّر التحميل. افتح لوحة التحكم للمحاولة مجددًا.";
+      }
       showToast(`تعذر تحميل الاختصارات: ${err.message}`);
     }
   }
@@ -2824,6 +2854,7 @@
         const data = envelope && envelope.data;
         if (res.status === 401) {
           state.authorized = false;
+          clearPrivateUi();
           els.pairOverlay.classList.remove("hidden");
         } else if (res.status === 503 && data && data.code === "PANIC_LOCKED") {
           state.panicLocked = true;
@@ -4331,6 +4362,7 @@
 
       if (xhr.status === 401) {
         state.authorized = false;
+        clearPrivateUi();
         els.pairOverlay.classList.remove("hidden");
       } else if (xhr.status === 503 && payload && payload.code === "PANIC_LOCKED") {
         state.panicLocked = true;
@@ -4612,7 +4644,27 @@
     els.aiConfirmOverlay.classList.add("hidden");
   }
 
+  $("providersOpen").addEventListener("click", () => {
+    if (state.isLocalConsole && state.authorized && !state.panicLocked) $("providersDialog").showModal();
+  });
+
+  function scrollChat() {
+    const log = $("conversation");
+    log.scrollTop = log.scrollHeight;
+  }
+
+  function appendBubble(text, fromUser) {
+    const bubble = document.createElement("p");
+    bubble.className = fromUser ? "user-bubble" : "assistant-bubble";
+    bubble.dir = "auto";
+    bubble.textContent = text;
+    const history = $("chatHistory");
+    history.append(bubble);
+    if (history.childElementCount > 40) history.firstElementChild.remove();
+  }
+
   async function submitAiPrompt(rawPrompt) {
+    if (els.aiSendBtn.disabled || !state.authorized || state.panicLocked) return;
     const prompt = (rawPrompt || "").trim();
     if (!prompt) return;
 
@@ -4622,6 +4674,13 @@
       return;
     }
 
+    $("chatWelcome").hidden = true;
+    if (els.aiReplyText.textContent) appendBubble(els.aiReplyText.textContent, false);
+    els.aiReplyText.textContent = "";
+    els.aiReplyBox.classList.add("hidden");
+    appendBubble(prompt, true);
+    els.aiPromptInput.value = "";
+    scrollChat();
     els.aiSendBtn.disabled = true;
     els.aiModeBadge.textContent = "جاري التحليل...";
     try {
@@ -4630,8 +4689,9 @@
         body: JSON.stringify({ prompt }),
       });
 
+      if (!state.authorized || state.panicLocked) return;
       els.aiReplyBox.classList.remove("hidden");
-      els.aiReplyBadge.textContent = res.used_fallback ? "وضع أوفلاين آمن" : "BYOK AI";
+      els.aiReplyBadge.textContent = res.used_fallback ? "وضع احتياطي" : "BYOK AI";
       const stepLines = Array.isArray(res.steps) ? res.steps.map((step) => {
         const label = step.status === "executed" ? "تم التنفيذ" : step.status === "pending_confirmation" ? "في انتظار التأكيد" : "فشل";
         return `${step.index}. ${label}: ${step.action_summary_ar}${step.error ? ` (${step.error})` : ""}`;
@@ -4639,7 +4699,7 @@
       els.aiReplyText.textContent = stepLines.length
         ? `${res.reply_ar || "نتيجة الخطة"}\n${stepLines.join("\n")}`
         : (res.reply_ar || res.action_summary_ar || "تمت معالجة الطلب");
-      els.aiModeBadge.textContent = res.used_fallback ? "أوفلاين" : "BYOK AI";
+      els.aiModeBadge.textContent = res.used_fallback ? "احتياطي" : "BYOK AI";
 
       if (res.requires_confirmation && res.confirm_nonce) {
         openAiConfirmModal(res);
@@ -4648,10 +4708,12 @@
         fetchStatus();
       }
     } catch (err) {
+      if (state.authorized && !state.panicLocked) appendBubble("تعذّر إكمال الطلب. حاول مجددًا.", false);
       els.aiModeBadge.textContent = "خطأ";
       showToast(`خطأ المساعد: ${err.message}`);
     } finally {
       els.aiSendBtn.disabled = false;
+      scrollChat();
     }
   }
 
@@ -4664,6 +4726,7 @@
 
   document.querySelectorAll(".ai-quick-prompt[data-ai-prompt]").forEach((button) => {
     button.addEventListener("click", () => {
+      if (els.aiSendBtn.disabled) return;
       const prompt = button.dataset.aiPrompt || "";
       els.aiPromptInput.value = prompt;
       submitAiPrompt(prompt);
@@ -4891,7 +4954,9 @@
       }
       els.pairOverlay.classList.add("hidden");
       applyStatusPayload(data);
+      updateConnection(true);
     } catch (err) {
+      updateConnection(false);
       console.debug("status sync:", err);
     }
   }
@@ -4975,7 +5040,7 @@
     { label: "تشغيل / إيقاف بث الصوت AudioRelay", tag: "صوت", run: () => { switchView("remote"); if (els.audioRelayToggleBtn) els.audioRelayToggleBtn.click(); } },
     { label: "تشغيل / إيقاف Net-Bridge Proxy", tag: "شبكة", run: () => { switchView("devices"); refreshNetBridgeStatus(); } },
     { label: "إدارة الملفات المشتركة", tag: "ملفات", run: () => switchView("continuity") },
-    { label: "المساعد الذكي (AI Command)", tag: "AI", run: () => { switchView("overview"); if (els.aiPromptInput) els.aiPromptInput.focus(); } },
+    { label: "المساعد الذكي (AI Command)", tag: "AI", run: () => { switchView("ai"); if (els.aiPromptInput) els.aiPromptInput.focus(); } },
     { label: "فتح لوحة اللمس والوسائط", tag: "عرض", run: () => switchView("remote") },
     { label: "تبديل الوضع الداكن / الفاتح", tag: "مظهر", run: () => els.themeToggleBtn.click() },
   ];
@@ -5208,6 +5273,7 @@
   });
 
   document.addEventListener("keydown", (e) => {
+    if ($("providersDialog").open) return;
     if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") {
       e.preventDefault();
       openCmdPalette();
@@ -5371,6 +5437,7 @@
       }
 
       const microphone = readiness.microphone || {};
+      $("cableState").textContent = microphone.vb_cable_detected ? "VB-Cable جاهز" : "VB-Cable اختياري للميكروفون";
       if (microphone.vb_cable_detected) {
         setReadinessBadge(els.readinessMicBadge, "جاهز — VB-Cable موجود", "ready");
         els.readinessMicDetail.textContent = `الجهاز: ${microphone.device_name || "CABLE Input"}`;
@@ -5393,6 +5460,7 @@
 
       els.readinessRuntimeDetail.textContent = `البورت النشط: ${state.readinessPort} · Panic Lock: ${readiness.panic_locked ? "مفعّل" : "غير مفعّل"}`;
     } catch (err) {
+      $("cableState").textContent = "يمكن إعادة فحص VB-Cable من قسم النظام";
       setReadinessBadge(els.readinessConnectionBadge, "تعذر الفحص", "missing");
       els.readinessConnectionDetail.textContent = err.message;
     } finally {
@@ -5420,6 +5488,7 @@
       state.authorized = Boolean(auth.authorized);
       state.isLocalConsole = Boolean(auth.is_local_console);
       state.panicLocked = Boolean(auth.panic_locked);
+      $("providersOpen").classList.toggle("hidden", !state.isLocalConsole || !state.authorized);
       await loadAiProviders();
       state.lanEnabled = Boolean(auth.lan_enabled);
 
@@ -5457,6 +5526,7 @@
         refreshDevicesList();
       }
     } catch (err) {
+      updateConnection(false);
       showToast(`تعذر الاتصال بجِسر: ${err.message}`);
     }
   }
@@ -5510,7 +5580,7 @@
       }
     }
 
-    switchView(wantPairView ? "devices" : "overview");
+    switchView(wantPairView ? "devices" : "deck");
     await bootstrapStatus();
   }
 

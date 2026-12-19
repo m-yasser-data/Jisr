@@ -1,118 +1,99 @@
-# Jisr (جِسر) — Zero-Trust Windows PC Command, Audio Hub & Continuity Hub (v1.1)
+<p align="center" dir="ltr"><strong>العربية</strong> · <a href="README.en.md">English</a></p>
+<p align="center"><img src="web/icon.svg" width="88" alt="شعار جِسر"></p>
 
-**Jisr (جِسر)** is a single-binary, Pure-Rust Zero-Trust local control center for **Windows** that bridges your PC and Android tablet or phone over USB (`adb reverse`) or optional RFC1918 LAN/TLS without cloud relays or C/C++ build dependencies.
+<div dir="rtl">
 
-**جِسر (Jisr)** هو مركز تحكم محلي أحادي الملف مبني بالكامل بلغة **Rust** لنظام **Windows**، يربط الحاسوب بالتابلت أو الهاتف عبر المتصفح (PWA) بزمن استجابة منخفض جداً عبر كابل USB أو الشبكة المحلية الاختيارية من دون خدمات سحابية أو اعتماديات C/C++.
+# جِسر | Jisr v1.2.0
 
----
+**Local-First Zero-Trust PC Command Center & Tablet Stream Deck**
 
-## Architecture Highlights (v1.1)
+حوّل التابلت أو الهاتف إلى لوحة تحكم ثانية لجهاز Windows. افتح اختصاراتك أثناء الدراسة، واستمع إلى صوت الكمبيوتر من التابلت، وأملِ نصًا ليظهر عند المؤشر في نافذة العمل. يعمل خادم جِسر محليًا بلغة Rust، وتفتح الواجهة العربية من المتصفح باستخدام HTML وCSS وJavaScript دون إطار عمل.
 
-- **Pure-Rust Stack & Zero Banned Crates:** Built on `tokio`, `axum`, `tokio-rustls` (`ring`), `rcgen`, `cpal`, and `windows-sys` with zero `openssl-sys`, `native-tls`, `aws-lc-rs`, or `libopus`.
-- **Precision Dual-Theme Design System (Dark & Light):** Semantic CSS tokens (`#0B0E14` Obsidian Dark / `#F4F6F9` Cool Alabaster Light), WCAG AA contrast, Arabic RTL (`Cairo` / system font), and 44px+ touch targets for 10–11" tablets.
-- **Confirmed Power Controls & Smart Guards:** `Shutdown`, `Restart`, `Sleep`, `Hibernate`, and `Lock` protected by single-use HMAC `confirm_nonce`, explicit Win32 `SeShutdownPrivilege` handling, Idle/CPU Quiet guards, and Windows Event `1074/1075` sync.
-- **Jisr Audio Hub (PC -> Tablet):** Dedicated `jisr-audio-relay` WASAPI loopback thread with capture device selection, `Low / Balanced / Stable` adaptive drift presets, Pure-Rust **IMA-ADPCM (4:1)** Wi-Fi codec + raw **PCM** USB mode, `Keep / 1% Dim / Mute` speaker restoration, live VU/bitrate HUD, and Wake Lock + Media Session support.
-- **Zero-Ghost-Mic Virtual Microphone (Tablet -> PC):** Dedicated `jisr-mic-uplink` thread streaming mono browser `AudioWorklet` capture (`16 / 24 / 48 kHz`) with Pure-Rust linear resampling, Gain (`0.5x–3.0x`), RMS Noise Gate, Push-to-Talk (`PTT`) & Live modes, `Feedback Loop Guard`, and instant stream termination on disconnect or Panic Lock.
-- **RAM-Only Smart Clipboard, Share Drop & Voice-to-Cursor:** 20-item RAM ring buffer with automatic secret scrubbing (`sk-`, `ghp_`, `AIza`, `Bearer`, `JWT`, password patterns), 5-minute Privacy Pause, `POST /api/continuity/share-drop` for MacroDroid (strict `http://`/`https://` scheme allowlist), and `ar-EG`/`en-US` Voice-to-Cursor guarded against system/shell windows.
-- **Streaming File Cage, Net-Bridge Proxy, BYOK AI & MCP:** Bounded-RAM file cage (`Jisr_Drops` / `Jisr_Send`), SSRF-hardened HTTP/SOCKS5 proxy, Zero-Knowledge AI orchestrator (`proc_N` aliasing), and least-privilege MCP (`--mcp-stdio` & `POST /mcp`).
+يتصل الجهازان مباشرةً عبر USB أو الشبكة المحلية. لا تحتاج إلى حساب سحابي للتحكم بالكمبيوتر، ويظل استخدام مساعد خارجي اختياريًا.
 
----
+## ابدأ في ثلاث خطوات
 
-## Quick Start (USB `adb reverse` — Recommended)
+### ١. شغّل جِسر على الكمبيوتر
 
-### 1. Start Jisr on Windows
+إذا لم تتوفر حزمة هذا الإصدار بعد، اتبع [خطوات البناء من المصدر](#التطوير-والإصدار). عند توفرها نزّل حزمة `jisr-v1.2.0-windows-x86_64.zip` وملف `SHA256SUMS.txt` من [الإصدارات](https://github.com/m-yasser-data/jisr/releases). تحقّق من بصمة الحزمة في PowerShell قبل فك الضغط.
 
 ```powershell
-# Interactive console + system tray
-.\target\release\jisr.exe
-
-# Background daemon + tray icon
-.\target\release\jisr.exe --daemon
+Get-FileHash -Algorithm SHA256 .\jisr-v1.2.0-windows-x86_64.zip
 ```
 
-### 2. Enable USB Tunnel on Android Tablet
+طابق النتيجة مع سطر الحزمة في ملف البصمات. فكّ الضغط في مجلد خاص بحسابك وقابل للكتابة، ثم شغّل `jisr.exe` واختر **ربط الهاتف** من الشريط الجانبي على الكمبيوتر.
 
-Enable **USB Debugging** on the tablet and ensure `adb` is in Windows `PATH`:
+### ٢. اختر طريقة الاتصال واقترن بالجهاز
 
-```powershell
-powershell -ExecutionPolicy Bypass -File .\scripts\usb-zero-latency.ps1
-```
-
-Or manually:
+**USB لأجهزة Android — الخيار الموصى به.** ثبّت Android SDK Platform-Tools على الكمبيوتر، وفعّل تصحيح USB على التابلت، ووافق على بصمة الكمبيوتر الموثوق. شغّل الأمرين التاليين من PowerShell.
 
 ```powershell
+adb devices
 adb reverse tcp:8765 tcp:8765
-adb reverse tcp:8766 tcp:8766
 ```
 
-Open **`http://127.0.0.1:8765`** on the tablet browser (`127.0.0.1` grants Secure Context automatically for `AudioWorklet` and Microphone access).
+تأكد من ظهور الجهاز بحالة `device`، ثم افتح `http://127.0.0.1:8765` في متصفح التابلت. لا تحتاج إلى فتح منفذ في جدار الحماية. أعد أمر التحويل إذا انقطع النفق بعد فصل الكابل. المنفذ `8766` اختياري لوكيل الإنترنت.
 
----
+**الشبكة المحلية LAN.** صِل الجهازين بشبكة خاصة موثوقة، وفعّل LAN من شاشة الكمبيوتر، ثم افتح رابط الشبكة المعروض. استخدم HTTPS وتحقّق من شهادة الكمبيوتر قبل الوثوق بها. إذا منع Windows الاتصال، اسمح بمنفذ التحكم على ملف الشبكة الخاصة فقط.
 
-## Tablet Mic Uplink Setup (Free VB-Cable Guide)
+امسح رمز QR المعروض على الكمبيوتر أو أدخل رمز الاقتران خلال **60 ثانية**. اختر تذكّر الجهاز لمدة **30 يومًا** على أجهزتك الشخصية فقط.
 
-To use your tablet as a live Windows microphone in Discord, Zoom, OBS, or Teams:
+### ٣. خصّص الصوت والمساعد عند الحاجة
 
-1. Download and install the free **VB-Audio Virtual Cable** driver on Windows (`VBCABLE_Setup_x64.exe` as Administrator, then reboot if prompted).
-2. In Jisr **اللمس والوسائط -> مايك التابلت الافتراضي (Mic Uplink)**:
-   - Select **`CABLE Input (VB-Audio Virtual Cable)`** as the PC output device.
-   - Keep **Audio Hub** capture set to your normal speakers (e.g., `Speakers (Realtek)`) — Jisr's **Feedback Loop Guard** blocks selecting the same virtual cable for both simultaneously.
-3. In Discord / Zoom / Windows Sound Settings, choose **`CABLE Output (VB-Audio Virtual Cable)`** as your Input Microphone.
-4. Use **`فحص ذاتي`** to test mic levels, adjust **Noise Gate** & **Gain**, and hold **Push-to-Talk** (or toggle **Live**) whenever needed.
+- **ميكروفون التابلت** — ثبّت VB-CABLE على Windows وتحقق من اكتشافه في بطاقة «جاهزية النظام». فعّل بث الميكروفون واختر CABLE Output كمدخل في تطبيق المكالمات. يمكنك الاستماع إلى صوت الكمبيوتر دون تثبيت الكابل الافتراضي.
+- **المساعد الذكي** — من شاشة الكمبيوتر المحلية افتح «إعداد المساعد الذكي والمزودين». اختر المزود الأساسي وأدخل مفتاحك إن لزم، ثم حدّد مزودًا احتياطيًا مختلفًا أو استخدم Ollama محليًا.
 
----
+## ما الذي يقدّمه الإصدار 1.2.0؟
 
-## MacroDroid Share Drop Integration
+### لوحة الاختصارات والتحكم
 
-Send shared links or snippets directly from Android via MacroDroid HTTP POST:
+- **Stream Deck** يجمع اختصارات النظام والوسائط والدراسة في فئات. خصّص الأزرار من [ملف اللوحة](config/deck_config.json).
+- تحكّم في الصوت والتشغيل والطاقة، وجدول إيقاف الجهاز مع شروط الخمول أو انخفاض حمل المعالج.
+- تعرض بطاقة **جاهزية النظام** حالة الاتصال والكابل الصوتي، وتتيح نسخ أوامر `adb reverse` وجدار الحماية بنقرة واحدة.
 
-- **Endpoint:** `POST http://127.0.0.1:8765/api/continuity/share-drop`
-- **Headers:** `X-Jisr-Client: 1`, `Cookie: jisr_session=<token>`, `Content-Type: application/json`
-- **Body:** `{"content":"https://example.com","open_if_url":true}`
-- Non-HTTP schemes (`file://`, `javascript:`, `cmd://`, `data:`) are strictly rejected (`400 UNSAFE_URI_SCHEME`).
+### الصوت والإملاء وتبادل المحتوى
 
----
+- استمع إلى صوت الكمبيوتر عبر PCM أو IMA-ADPCM. تدعم الواجهة التحكم في التشغيل بالخلفية عبر Media Session API بحسب المتصفح وسياسة الطاقة.
+- مع **Voice-to-Cursor** ضع المؤشر في حقل النص على الكمبيوتر وأملِ بالعربية المصرية أو الإنجليزية. يحتاج الميكروفون المباشر إلى سياق آمن مثل USB عبر عنوان الحلقة المحلية أو HTTPS. ويمكنك استخدام ميكروفون لوحة مفاتيح التابلت لإرسال النص بدلًا من التقاط الصوت داخل الصفحة.
+- انقل الملفات عبر مجلدات محددة، وشارك الروابط والنصوص، وأوقف مزامنة الحافظة مؤقتًا عند التعامل مع بيانات حساسة.
 
-## Security Architecture (16 Red-Team Verified Pillars)
+### مساعد بمفتاحك الخاص (BYOK)
 
-1. **Auth & Pairing:** 60s single-use 256-bit QR pairing, salted SHA-256 device tokens in `devices.json`, `HttpOnly; SameSite=Strict` cookies, `local_console_token` loopback separation.
-2. **Rate Limit & Constant-Time Auth:** 15-min IP ban (`429`) after 5 failures, `subtle::ConstantTimeEq`.
-3. **Perimeter Shields:** Host allowlist, Origin enforcement, `X-Jisr-Client: 1` CSRF guard, strict CSP/X-Frame-Options/nosniff headers.
-4. **WebSocket Tickets:** 15s single-use IP+device-bound tickets (`/api/v1/auth/ws-ticket`).
-5. **Process & Voice Safety:** 9 critical Windows processes + interactive shells blocked from kill and Voice-to-Cursor injection.
-6. **Filesystem Cage:** NTFS ADS, traversal, hidden/system files, junctions, and Windows reserved device names blocked; 5 GB free disk floor.
-7. **Anti-SSRF Proxy:** Blocks loopback, link-local (`169.254.0.0/16`), RFC1918 LAN targets, and HTTP header injection.
-8. **Zero-Knowledge AI Brain:** Pre-compiled secret scrubber, `proc_N` process aliasing, 30s HMAC `confirm_nonce`.
-9. **Least-Privilege MCP:** 6 safe read/control tools by default; clean stdout JSON-RPC 2.0 in `--mcp-stdio`.
-10. **1-Click Panic Lock:** Terminates WS connections, Net-Bridge tunnels, Audio Hub, Mic Uplink, RAM clipboard ring, pairing codes, and nonces (`503 PANIC_LOCKED`).
-11. **Confirmed Power Nonce & Privilege Check:** `confirm_nonce` + `SeShutdownPrivilege` + structured Win32 errors.
-12. **RAM-Only Clipboard Scrubber & 5m Privacy Pause:** Zero HDD persistence; blocks leaked secrets before WS broadcast.
-13. **Share Drop Scheme Guard:** Strict `http://`/`https://` and plain text validation.
-14. **Voice-to-Cursor Guard:** Blocked on Panic Lock and protected/shell foreground processes.
-15. **Pure-Rust Audio DSP:** Bit-exact IMA-ADPCM 4:1 codec + linear sample-rate resampler.
-16. **Zero-Ghost-Mic & Feedback Loop Guard:** Default OFF mic state, zero audio disk writes, and mutual exclusion against audio loopback loops.
+يدعم جِسر NVIDIA NIM وOpenRouter وGroq وCerebras وOllama ومزودًا مخصصًا. عند تعذّر الطلب لدى المزود الأساسي يمكن الانتقال تلقائيًا إلى الاحتياطي المضبوط (Fallback).
 
----
+يستفيد المساعد من سياق الأداء الحيّ لاقتراح إجراءات مثل معالجة ارتفاع الحمل. تقتصر الخطط على **خطوة واحدة إلى خمس خطوات**، ويخضع التنفيذ لقائمة الأوامر المسموح بها ولتأكيد الإجراءات الحساسة.
 
-## Build, Test & Verification
+### مراقبة الأداء
+
+يحتفظ جِسر بآخر **3600 عينة** في سجل دائري بالذاكرة. صدّر السجل بصيغة JSON للتحليل البرمجي أو CSV لجداول البيانات. يعالج تصدير CSV القيم التي قد تُفسَّر كصيغ للحد من هجمات Formula Injection.
+
+## الأمان والخصوصية
+
+- **Zero-Trust** — يبدأ الخادم افتراضيًا على `127.0.0.1`. يتطلب الوصول اقترانًا برمز أحادي الاستخدام، وتخضع الطلبات لفحوص المصدر والحماية من CSRF. استخدم **Panic Lock** لقطع الوصول عند الاشتباه بجهاز مقترن.
+- **صلاحيات محدودة** — يقيّد المساعد الإجراءات بتعداد مغلق (Action Enum) اسمه `SafeCommand`، ويمنع تنفيذ أوامر Shell حرة. يحظر وكيل الشبكة افتراضيًا الوجهات الداخلية الحساسة للحد من SSRF. راجع [سياسة الأمان](config/security.toml) قبل تغيير الإعدادات.
+- **حدود الخصوصية** — عند اختيار مزود خارجي قد يغادر نص الطلب وسياق الأداء جهازك بعد تنقيحهما. يسري ذلك على المزود الاحتياطي أيضًا. وقد يستخدم المتصفح أو تطبيق لوحة المفاتيح خدمة خارجية للتعرّف على الكلام.
+- **حماية الملفات** — تُحفظ مفاتيح المزودين محليًا في ملف JSON دون تشفير على مستوى التطبيق. احتفظ بملفات `.env` و`ai_providers.json` و`console.cap` ومفاتيح TLS داخل حسابك. لا تشارك مجلد التشغيل بعد الاستخدام، ووزّع حزمة الإصدار النظيفة فقط.
+
+## التطوير والإصدار
+
+يتطلب الاختبار الفعلي Windows x64 وRust stable بهدف MSVC وأدوات بناء Visual Studio وNode.js 22 لفحص الواجهة.
 
 ```powershell
-# 1. Verify Zero Banned Crates (must return empty)
-Select-String -Path Cargo.toml,Cargo.lock -Pattern "aws-lc-rs|native-tls|openssl-sys|libopus"
-
-# 2. Verify Frontend JavaScript Syntax
 node --check web/app.js
 node --check web/audio-worklet.js
-
-# 3. Run Full Red-Team & Integration Test Suite
-cargo test --target x86_64-pc-windows-msvc
-
-# 4. Build Release Binary (Pure-Rust, LTO Thin, Stripped)
-cargo build --release --target x86_64-pc-windows-msvc
+node tests/ui_ux_contract.mjs
+cargo test --target x86_64-pc-windows-msvc --locked
+cargo build --release --target x86_64-pc-windows-msvc --locked
 ```
 
----
+شغّل البرنامج من جذر المشروع بالأمر التالي للاستفادة من إعدادات مجلد `config`.
 
-## License
+```powershell
+.\target\x86_64-pc-windows-msvc\release\jisr.exe
+```
 
-Licensed under the [MIT License](LICENSE).
+ينتج البناء الملف `target/x86_64-pc-windows-msvc/release/jisr.exe`. يرفع التشغيل اليدوي لمسار [Windows release](https://github.com/m-yasser-data/jisr/actions/workflows/release.yml) ملفات اختبار فقط. عند دفع وسم مثل `v1.2.0`، ينشر المسار الملف التنفيذي والحزمة وبصمتي SHA-256 بعد نجاح الفحوصات.
+
+[رخصة MIT](LICENSE)
+
+</div>

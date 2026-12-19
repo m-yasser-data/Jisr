@@ -15,3 +15,13 @@ config/tls/
 logs/
 _backup_miqat_legacy/
 config/scratchpad.md
+
+# Local credentials and runtime state, including custom data directories
+.env.*
+!.env.example
+console.cap
+devices.json
+*.pem
+*.key
+*.pfx
+*.p12

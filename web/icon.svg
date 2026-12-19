@@ -1,12 +1,25 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" width="128" height="128" fill="none">
-  <rect width="128" height="128" rx="28" fill="#06090A"/>
-  <rect x="10" y="10" width="108" height="108" rx="22" fill="#0C191E" stroke="#27404A" stroke-width="3"/>
-  <ellipse cx="64" cy="96" rx="34" ry="6" fill="#05171D"/>
-  <path d="M26 84C32 54 46 42 64 42C82 42 96 54 102 84" stroke="#05171D" stroke-width="10" stroke-linecap="round"/>
-  <path d="M26 84C32 54 46 42 64 42C82 42 96 54 102 84" stroke="#FFDA44" stroke-width="5" stroke-linecap="round"/>
-  <path d="M20 84H108" stroke="#05171D" stroke-width="9" stroke-linecap="round"/>
-  <path d="M20 84H108" stroke="#41C39F" stroke-width="4" stroke-linecap="round"/>
-  <circle cx="42" cy="84" r="7" fill="#FFCB36" stroke="#05171D" stroke-width="3.5"/>
-  <circle cx="86" cy="84" r="7" fill="#FFCB36" stroke="#05171D" stroke-width="3.5"/>
-  <path d="M64 20L66.8 27.2L74 30L66.8 32.8L64 40L61.2 32.8L54 30L61.2 27.2Z" fill="#FFDA44" stroke="#05171D" stroke-width="2.5" stroke-linejoin="round"/>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 600 600" width="128" height="128" role="img" aria-label="جِسر">
+  <defs>
+    <linearGradient id="gold">
+      <stop stop-color="#CE9130"/>
+      <stop offset=".48" stop-color="#FFEBA0"/>
+      <stop offset="1" stop-color="#E5AB38"/>
+    </linearGradient>
+  </defs>
+  <rect width="600" height="600" rx="120" fill="#000"/>
+  <g transform="translate(-22 100)" fill="none">
+    <ellipse cx="318" cy="325" rx="201" ry="11" fill="url(#gold)" opacity=".48"/>
+    <g stroke="url(#gold)" stroke-width="7">
+      <path d="M66 276Q136 227 150 158Q299 361 401 65M459 65Q486 154 578 210"/>
+      <path d="M66 279Q163 214 185 158Q371 349 459 65M401 65Q430 188 578 217"/>
+      <path d="M101 247V270M124 218V266M168 204V259M205 178V253M228 198V249M252 215V245M319 216V234M344 192V231M366 158V229M385 116V227M479 113V220M500 148V218M521 173V216M542 189V215"/>
+    </g>
+    <g stroke="#FFF" stroke-width="10">
+      <path d="M150 307V150M185 307V150M150 158H185L150 187H185L150 158M150 215H185M150 279L185 300M185 279L150 300"/>
+      <path stroke-width="15" d="M401 301V53M459 301V53M401 65H459M401 103H459M401 151H459M401 198H459"/>
+      <path d="M401 65L459 103M459 65L401 103M417 103L443 151M443 103L417 151M401 243L459 279M459 243L401 279"/>
+    </g>
+    <path fill="#FFF" d="M66 272Q302 211 578 207V236Q293 244 66 288Z"/>
+    <path stroke="url(#gold)" stroke-width="9" d="M66 272Q302 211 578 207"/>
+  </g>
 </svg>
