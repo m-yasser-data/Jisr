@@ -9,6 +9,8 @@ Turn a phone or tablet into a second control surface for Windows. Switch windows
 
 Connect directly over USB or a private network. PC controls work without a cloud account. External AI providers are optional.
 
+**Jisr is an open-source project released under the MIT License.** You can [browse the source code](https://github.com/m-yasser-data/Jisr), use it, modify it and redistribute it under the terms of the [license](LICENSE).
+
 ## Get started in three steps
 
 ### 1. Start Jisr on Windows
